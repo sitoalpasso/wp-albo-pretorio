@@ -87,6 +87,8 @@ trait AmbienteAlbo {
 		delete_option( \AlboPretorioPa\DatiProcedimento::OPZIONE );
 		delete_option( \AlboPretorioPa\AmministrazioniOspitate::OPZIONE );
 		delete_option( \AlboPretorioPa\Storico::OPZIONE );
+		delete_option( \AlboPretorioPa\ControlloCompito::OPZIONE );
+		delete_option( \AlboPretorioPa\ControlloCompito::OPZIONE_INVIO );
 	}
 
 	/**
