@@ -1,7 +1,8 @@
 <?php
 /**
  * Gli atti scaduti sono invisibili al pubblico: righe A-175..A-179 (ALBO-05, ALBO-18),
- * e l'atto tolto dall'albo prima della scadenza, A-236 (ALBO-22).
+ * l'atto tolto dall'albo prima della scadenza, A-236 (ALBO-22), e il compito alla
+ * scadenza che non cambia la vista pubblica, A-355 (ALBO-22).
  *
  * **Perche' il tipo si apre nella prova.** Oggi il tipo atto non e' consultabile
  * dal pubblico (A-25), quindi un atto scaduto e' invisibile anche perche' lo e'
@@ -12,9 +13,10 @@
  * si vede su ogni strada, e la prova lo verifica prima; uno scaduto non si vede
  * su nessuna, ne' da un visitatore ne' da un amministratore.
  *
- * **L'orologio, non il compito pianificato.** Il compito che porta un atto a
- * defisso non esiste ancora, e la prova lo usa: lo stato memorizzato resta
- * pubblicato, e a nascondere l'atto e' soltanto la data letta.
+ * **L'orologio, non il compito pianificato.** Fuori da A-355 il compito alla
+ * scadenza non gira: lo stato memorizzato resta pubblicato, e a nascondere
+ * l'atto e' soltanto la data letta. A-355 lo esegue e verifica che la vista
+ * pubblica non cambi.
  *
  * I valori attesi sono scritti per esteso: 1 ottobre 2041 alle 9:30 piu' 15
  * giorni fa fine il 16 ottobre, visibile fino alle 23:59:59 e sparito dalla
@@ -780,6 +782,55 @@ class ScadutiInvisibiliTest extends \WP_UnitTestCase {
 	}
 
 	/**
+	 * A-355: il compito alla scadenza non cambia niente di quello che il pubblico vede.
+	 *
+	 * E' la seconda meta' della riga di ALBO-22 sulla visibilita' che non
+	 * dipende dallo stato. Il 17 ottobre 2041 alle 10:00 il primo atto e'
+	 * scaduto e ancora pubblicato, il secondo in corso: si fotografano tutte
+	 * le strade, per chi visita, per chi consulta e per l'amministratore.
+	 * Poi gira il compito, come lo esegue il cron di sistema, e il primo atto
+	 * diventa "Pubblicazione conclusa": la seconda fotografia e' identica alla
+	 * prima, sia in quello che si vede sia nelle tracce. La prima fotografia
+	 * non e' vuota: il secondo atto si vede su ogni strada.
+	 */
+	public function test_a355_il_compito_non_cambia_la_vista_pubblica(): void {
+		$primo   = $this->pubblicato_il( '2041-10-01 09:30:00', 'Graduatoria di prova' );
+		$secondo = $this->pubblicato_il( '2041-10-05 10:00:00', 'Avviso di prova' );
+
+		$this->fissa_orologi( '2041-10-17 10:00:00' );
+
+		$chi_guarda = array(
+			'visitatore'     => 0,
+			'consultatore'   => $this->consultatore,
+			'amministratore' => $this->amministratore,
+		);
+
+		$prima = array();
+		foreach ( $chi_guarda as $chi => $utente ) {
+			$prima[ $chi ] = $this->strade( $utente, array( $primo, $secondo ) );
+			$this->assertSame( $this->ovunque( array( $secondo ) ), $prima[ $chi ]['visti'], $chi . ', prima del compito: il secondo atto su ogni strada, il primo su nessuna.' );
+			$this->assertSame( $this->ovunque( array( $secondo ) ), $prima[ $chi ]['tracce'], $chi . ', prima del compito: del primo atto non esce niente.' );
+		}
+		$this->assertSame( 'publish', get_post_status( $primo ), 'Precondizione: prima del compito il primo atto risulta pubblicato.' );
+
+		$esito = $this->come(
+			0,
+			static function () {
+				return conformita_core_esegui_compito_scadenza();
+			}
+		);
+		$this->assertIsArray( $esito, is_wp_error( $esito ) ? $esito->get_error_message() : 'Precondizione: il compito.' );
+		clean_post_cache( $primo );
+		clean_post_cache( $secondo );
+		$this->assertSame( \AlboPretorioPa\ChiusuraPubblicazione::CONCLUSO, get_post_status( $primo ), 'Precondizione: il compito ha concluso il primo atto.' );
+		$this->assertSame( 'publish', get_post_status( $secondo ), 'Precondizione: il secondo atto, in corso, resta pubblicato.' );
+
+		foreach ( $chi_guarda as $chi => $utente ) {
+			$this->assertSame( $prima[ $chi ], $this->strade( $utente, array( $primo, $secondo ) ), $chi . ': dopo il compito ogni strada e\' identica a prima.' );
+		}
+	}
+
+	/**
 	 * A-175, prova dell'osservatore: un rifiuto che porta dati dell'atto si vede.
 	 *
 	 * Le osservazioni negative di A-175 non devono dipendere dallo stato della
@@ -1102,7 +1153,12 @@ class ScadutiInvisibiliTest extends \WP_UnitTestCase {
 				'includes/class-avvio.php: scadenza',
 				// Il codice breve della pagina pubblica dello storico (ALBO-36): disegna le copie oscurate, non gli atti scaduti.
 				'includes/class-pagina-storico.php: albo_pretorio_storico',
-				// Il codice del rifiuto della defissione anticipata di un atto gia' scaduto (ALBO-22): un errore, non una scelta.
+				// Il passaggio alla scadenza (ALBO-03): registra che l'atto e' arrivato alla fine, non decide la visibilita'.
+				'includes/class-passaggi.php: conclusione_alla_scadenza',
+				// Il rifiuto di quel passaggio per un atto ancora in pubblicazione: un errore, non una scelta.
+				'includes/class-passaggi.php: albo_atto_non_scaduto',
+				// Il codice del rifiuto della defissione anticipata di un atto gia' scaduto (ALBO-22): un errore, non una scelta. Due volte: per l'atto concluso e per il pubblicato con la fine passata.
+				'includes/class-passaggi.php: albo_atto_gia_scaduto',
 				'includes/class-passaggi.php: albo_atto_gia_scaduto',
 				// Lo stesso codice per la sostituzione per oscuramento di un atto gia' scaduto (ALBO-12).
 				'includes/class-passaggi.php: albo_atto_gia_scaduto',
@@ -1121,6 +1177,8 @@ class ScadutiInvisibiliTest extends \WP_UnitTestCase {
 				'includes/class-storico.php: impostazione_storico',
 				'includes/class-storico.php: scadenza',
 				'includes/class-storico.php: has_archive',
+				// L'azione registrata sul compito alla scadenza del meccanismo comune (ALBO-03).
+				'includes/class-tipo-atto.php: concludi_alla_scadenza',
 				'includes/class-tipo-atto.php: has_archive',
 			),
 			$nomi,

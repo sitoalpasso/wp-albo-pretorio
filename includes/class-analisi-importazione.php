@@ -605,15 +605,15 @@ final class AnalisiImportazione {
 	/**
 	 * Lo stato di un atto che l'importazione ha portato fino in fondo.
 	 *
-	 * Pubblicato, oppure annullato o tolto dall'albo dopo: annullamento e
-	 * defissione partono da un atto pubblicato, e un rilancio
+	 * Pubblicato, oppure concluso, annullato o tolto dall'albo dopo: quei
+	 * passaggi partono da un atto pubblicato, e un rilancio
 	 * dell'importazione non deve riportarlo.
 	 *
 	 * @param string $stato Stato.
 	 * @return bool
 	 */
 	private static function portato( string $stato ): bool {
-		return in_array( $stato, array( ChiusuraPubblicazione::PUBBLICATO, ChiusuraPubblicazione::ANNULLATO, ChiusuraPubblicazione::DEFISSO ), true );
+		return in_array( $stato, array( ChiusuraPubblicazione::PUBBLICATO, ChiusuraPubblicazione::CONCLUSO, ChiusuraPubblicazione::ANNULLATO, ChiusuraPubblicazione::DEFISSO ), true );
 	}
 
 	/**

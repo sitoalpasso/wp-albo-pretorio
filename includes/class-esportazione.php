@@ -72,6 +72,7 @@ final class Esportazione {
 	 */
 	const STATI = array(
 		ChiusuraPubblicazione::PUBBLICATO => 'pubblicato',
+		ChiusuraPubblicazione::CONCLUSO   => 'concluso',
 		ChiusuraPubblicazione::DEFISSO    => 'defisso',
 		ChiusuraPubblicazione::ANNULLATO  => 'annullato',
 	);

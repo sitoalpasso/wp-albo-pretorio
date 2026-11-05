@@ -62,13 +62,13 @@ lì e resta una scelta separata.
 | Copia nello storico pubblico | no | contenuto del tipo `albo_storico`, pubblicato, con l'oggetto scritto da chi mette la copia; dati della copia `_albo_pretorio_copia_atto` (l'atto di cui è copia), `_albo_pretorio_copia_dati` (anno, numero, inizio e fine della pubblicazione, tipo, organo, numero proprio, data di adozione, amministrazione: mai l'oggetto originale, il richiedente, il responsabile o l'ufficio), `_albo_pretorio_copia_documento` (il documento oscurato, depositato dal meccanismo comune), `_albo_pretorio_copia_ingresso` (il giorno d'ingresso), e la fine propria del meccanismo comune. Ingresso e uscita scrivono le voci di registro `ingresso_copia` e `uscita_copia` della sezione dello storico | chi possiede `storico pubblico`, dalla consultazione degli atti scaduti e dalla schermata **Storico pubblico** (ALBO-36). L'uscita riporta la fine al giorno prima: la copia resta salvata |
 | Scelta sui dati del procedimento ed elenchi di responsabili e uffici | no | opzione del sito `albo_pretorio_dati_procedimento`, un solo valore con la scelta per dato (`usa` o `non_usa`), i due elenchi controllati, utente e istante del salvataggio; una forma diversa vale come scelta non fatta | chi pubblica, dalla schermata **Dati del procedimento** (ALBO-33). Decide che cosa si chiede e si mostra, non che cosa si conserva |
 
-Gli **stati** possibili: bozza, in verifica, pubblicato, defisso, annullato.
+Gli **stati** possibili: bozza, in verifica, pubblicato, pubblicazione conclusa (la fine regolare, scritta dal compito pianificato), defisso (tolto dall'albo prima della scadenza), annullato.
 
 **Lo stato memorizzato non è la condizione di scadenza, e confonderli è l'errore che questo
 componente esiste per evitare.** Alla mezzanotte del giorno dopo la data di fine l'atto
 diventa **immediatamente invisibile al pubblico**, per opera del filtro in lettura, anche se
-nella banca dati il suo stato è ancora "pubblicato". Il compito pianificato porterà poi lo
-stato memorizzato a "defisso", e se per un guasto non gira, quel passaggio non avviene e
+nella banca dati il suo stato è ancora "pubblicato". Il compito pianificato porta poi lo
+stato memorizzato a "pubblicazione conclusa", entro un'ora, e se per un guasto non gira, quel passaggio non avviene e
 **non cambia nulla di ciò che il pubblico vede**. Nessuna decisione sulla visibilità si
 prende leggendo lo stato memorizzato: si prende leggendo la data.
 
@@ -188,7 +188,7 @@ l'avvenuta pubblicazione, non i permessi. **Il venir meno della consultabilità 
 della richiesta, mai dallo stato memorizzato, come è fissato più sopra. Le due frasi non si
 contraddicono perché parlano di due momenti diversi: un atto non ancora pubblicato non è mai
 arrivato al pubblico, un atto scaduto ne esce per effetto della data e non perché qualcuno
-abbia scritto "defisso". Un atto **annullato** prima della scadenza resta in vista fino
+abbia scritto "pubblicazione conclusa". Un atto **annullato** prima della scadenza resta in vista fino
 alla sua scadenza come avviso, senza documenti, come detto più sopra.
 
 Questa è la mappa delle azioni:
@@ -254,7 +254,7 @@ impronta `sha256:` dell'archivio). Dentro l'archivio:
 
 - `atti.json`, UTF-8: `formato` (`albo-pretorio-esportazione`), `versione` (1), `anno`,
   `generato` e `fuso`, e `atti`, uno per numero dell'anno in ordine di numero. Per ogni atto:
-  `anno`, `numero`, `stato` (`pubblicato`, `defisso`, `annullato`: lo stato scritto),
+  `anno`, `numero`, `stato` (`pubblicato`, `concluso`, `defisso`, `annullato`: lo stato scritto),
   `fine_passata` (letta dalla data), `oggetto`, `tipo`, `organo`, `data_adozione`,
   `numero_proprio`, `amministrazione` (nulla per un atto di questa amministrazione, il nome
   fissato alla pubblicazione per un ospitato, vuota se quel nome non si legge),

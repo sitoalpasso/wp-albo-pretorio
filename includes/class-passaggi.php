@@ -118,6 +118,14 @@ final class Passaggi {
 	const AZIONE_EFFETTO = 'effetto_rimozione';
 
 	/**
+	 * Tipo del passaggio che porta a concluso un atto arrivato alla fine (ALBO-03).
+	 *
+	 * Non scrive una voce dell'albo: la voce della rimozione la scrive il
+	 * meccanismo comune uscendo da pubblicato.
+	 */
+	const AZIONE_CONCLUSIONE = 'conclusione_alla_scadenza';
+
+	/**
 	 * Azione della voce di registro della sostituzione di un documento con la sua versione oscurata (ALBO-12).
 	 *
 	 * @var string
@@ -288,6 +296,29 @@ final class Passaggi {
 	}
 
 	/**
+	 * Se il passaggio in corso su questo atto e' la conclusione alla scadenza.
+	 *
+	 * @param int $atto_id Atto.
+	 * @return bool
+	 */
+	public static function conclusione_in_corso( int $atto_id ): bool {
+		return isset( self::$in_corso[ $atto_id ] ) && self::AZIONE_CONCLUSIONE === self::$in_corso[ $atto_id ]['tipo'];
+	}
+
+	/**
+	 * Se il passaggio in corso su questo atto e' una proroga che lo riapre.
+	 *
+	 * E' la proroga di un atto concluso alla scadenza: riporta lo stato a
+	 * pubblicato insieme alla fine nuova (A-135).
+	 *
+	 * @param int $atto_id Atto.
+	 * @return bool
+	 */
+	public static function riapertura_in_corso( int $atto_id ): bool {
+		return isset( self::$in_corso[ $atto_id ] ) && 'proroga' === self::$in_corso[ $atto_id ]['tipo'] && isset( self::$in_corso[ $atto_id ]['campi']['post_status'] );
+	}
+
+	/**
 	 * Gli atti con un passaggio in corso.
 	 *
 	 * @return array<int, int>
@@ -376,7 +407,7 @@ final class Passaggi {
 	 * @param int                   $atto_id Atto.
 	 * @param array<string, string> $campi   Campi della scrittura: lo stato, pubblicato o bozza, e per la pubblicazione le date.
 	 * @param string|null           $fine    Data di fine che la pubblicazione scrive.
-	 * @param string                $tipo    `pubblicazione`, `rimando`, `proroga`, `importazione`, `annullamento` o `defissione_anticipata`.
+	 * @param string                $tipo    `pubblicazione`, `rimando`, `proroga`, `importazione`, `annullamento`, `defissione_anticipata` o `conclusione_alla_scadenza`.
 	 */
 	private static function inizia( int $atto_id, array $campi, ?string $fine, string $tipo ): void {
 		self::$in_corso[ $atto_id ] = array(
@@ -1067,6 +1098,168 @@ final class Passaggi {
 	}
 
 	/**
+	 * Porta a concluso un atto pubblicato la cui fine e' passata (ALBO-03).
+	 *
+	 * E' l'azione che l'albo registra sul compito alla scadenza del
+	 * meccanismo comune, che la chiama senza utente, ogni ora, per ogni atto
+	 * pubblicato con la data di fine prima di oggi. Non chiede permessi: e'
+	 * chiusa a quel solo caso, e lo ricontrolla da se', con la data letta
+	 * adesso nel fuso del sito. Il giorno della fine l'atto e' ancora in
+	 * pubblicazione e non si tocca.
+	 *
+	 * Tutto o niente come gli altri passaggi: lo stato e la voce della
+	 * rimozione che il meccanismo comune scrive da se' stanno nella stessa
+	 * transazione, e l'atto e' fermo per tutta la durata. Lo stato non decide
+	 * la visibilita': l'atto e' gia' fuori dalla vista per la data letta.
+	 *
+	 * @param mixed $atto_id Atto.
+	 * @return true|\WP_Error Vero se l'atto e' concluso, oppure errore: il compito lo conta fra i falliti e lo riprova.
+	 * @throws \Throwable L'eccezione sollevata durante le scritture, dopo averle annullate.
+	 * @throws \RuntimeException Se dopo l'eccezione l'annullamento delle scritture non e' riuscito, o se un altro componente solleva un'eccezione dopo la conferma; con l'eccezione come causa.
+	 */
+	public static function concludi_alla_scadenza( $atto_id ) {
+		$atto_id = is_int( $atto_id ) || ( is_string( $atto_id ) && ctype_digit( $atto_id ) ) ? (int) $atto_id : 0;
+
+		if ( self::occupato() ) {
+			return self::errore_annidato();
+		}
+
+		self::svuota_memoria( $atto_id );
+
+		$atto = $atto_id > 0 ? get_post( $atto_id ) : null;
+
+		if ( ! TipoAtto::tipo_nostro() || ! $atto instanceof \WP_Post || TIPO !== $atto->post_type ) {
+			return new \WP_Error(
+				'albo_non_un_atto',
+				__( 'Il contenuto indicato non e\' un atto dell\'albo.', 'albo-pretorio-pa' )
+			);
+		}
+
+		if ( ChiusuraPubblicazione::PUBBLICATO !== $atto->post_status ) {
+			return new \WP_Error(
+				'albo_atto_non_pubblicato',
+				__( 'L\'atto resta com\'era: alla scadenza si conclude soltanto un atto pubblicato.', 'albo-pretorio-pa' )
+			);
+		}
+
+		$fine     = conformita_core_fine_pubblicazione( $atto_id );
+		$giorno   = self::giorno_dal_testo( is_string( $fine ) ? $fine : null );
+		$oggi     = self::ora()->setTimezone( wp_timezone() )->format( 'Y-m-d' );
+		$scadenza = null === $giorno ? null : $giorno->format( 'Y-m-d' );
+
+		if ( null === $scadenza ) {
+			return new \WP_Error(
+				'albo_fine_non_leggibile',
+				__( 'L\'atto resta com\'era: la sua data di fine non si legge, e senza quella non si sa se la pubblicazione e\' finita. Un atto con la data di fine non leggibile e\' gia\' fuori dalla vista pubblica.', 'albo-pretorio-pa' )
+			);
+		}
+
+		if ( $scadenza >= $oggi ) {
+			return new \WP_Error(
+				'albo_atto_non_scaduto',
+				__( 'L\'atto resta pubblicato: la sua pubblicazione non e\' ancora finita. Si conclude dal giorno dopo la data di fine.', 'albo-pretorio-pa' )
+			);
+		}
+
+		// L'atto come i controlli lo leggono: sotto il blocco della transazione dovra' essere ancora questo.
+		$partenza = self::fotografia( $atto_id );
+
+		if ( null === $partenza ) {
+			return self::errore_lettura();
+		}
+
+		// La fine controllata e' quella della fotografia: una proroga confermata in mezzo la cambierebbe.
+		if ( array( (string) $fine ) !== self::righe_fine( $partenza ) ) {
+			return self::errore_cambiato();
+		}
+
+		$tabelle = self::tabelle_senza_transazioni();
+
+		if ( array() !== $tabelle ) {
+			return self::errore_tabelle( $tabelle );
+		}
+
+		$prima = self::voci_automatiche( $atto_id, 'rimozione' );
+
+		if ( is_wp_error( $prima ) ) {
+			return $prima;
+		}
+
+		$campi = array( 'post_status' => ChiusuraPubblicazione::CONCLUSO );
+
+		self::inizia( $atto_id, $campi, null, self::AZIONE_CONCLUSIONE );
+
+		try {
+			$esito = self::concludi_dentro( $atto_id, $campi, $partenza, $prima );
+		} finally {
+			unset( self::$in_corso[ $atto_id ] );
+		}
+
+		return self::dopo_la_chiusura( $atto_id, $esito );
+	}
+
+	/**
+	 * Le scritture della conclusione alla scadenza, dentro la transazione.
+	 *
+	 * @param int                   $atto_id  Atto.
+	 * @param array<string, string> $campi    Stato.
+	 * @param array<string, mixed>  $partenza Fotografia di partenza.
+	 * @param int                   $prima    Voci della rimozione prima.
+	 * @return true|\WP_Error
+	 * @throws \Throwable L'eccezione sollevata durante le scritture, dopo averle annullate.
+	 * @throws \RuntimeException Se dopo l'eccezione l'annullamento non e' riuscito, con l'eccezione come causa.
+	 */
+	private static function concludi_dentro( int $atto_id, array $campi, array $partenza, int $prima ) {
+		$apertura = self::apri();
+
+		if ( is_wp_error( $apertura ) ) {
+			return $apertura;
+		}
+
+		try {
+			$esito = self::blocca( $atto_id, $partenza );
+
+			if ( ! is_wp_error( $esito ) ) {
+				$esito = self::scrivi_stato( $atto_id, $campi );
+			}
+
+			if ( ! is_wp_error( $esito ) ) {
+				$esito = self::controlla_voce_automatica( $atto_id, 'rimozione', $prima );
+			}
+
+			// Finite le scritture, prima del controllo e della conferma: niente piu' e' concesso.
+			self::revoca_concessioni();
+
+			if ( ! is_wp_error( $esito ) ) {
+				$controllo = self::controlla_invariato( $atto_id, $partenza, $campi, null );
+				$esito     = is_wp_error( $controllo ) ? $controllo : $esito;
+			}
+
+			if ( is_wp_error( $esito ) ) {
+				$annullato = self::annulla( $apertura, $atto_id );
+
+				return is_wp_error( $annullato ) ? $annullato : $esito;
+			}
+
+			$chiusura = self::chiudi( $apertura, $atto_id );
+
+			if ( is_wp_error( $chiusura ) ) {
+				return $chiusura;
+			}
+		} catch ( \Throwable $errore ) {
+			$annullato = self::annulla( $apertura, $atto_id );
+
+			if ( is_wp_error( $annullato ) ) {
+				throw new \RuntimeException( esc_html( $annullato->get_error_message() ), 0, $errore ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- gia' sfuggito.
+			}
+
+			throw $errore;
+		}
+
+		return true;
+	}
+
+	/**
 	 * Annulla un atto pubblicato o defisso, con il suo motivo (ALBO-22).
 	 *
 	 * L'atto resta nel registro con il suo numero e le sue date, e da qui non
@@ -1105,10 +1298,10 @@ final class Passaggi {
 			);
 		}
 
-		if ( ! in_array( $atto->post_status, array( ChiusuraPubblicazione::PUBBLICATO, ChiusuraPubblicazione::DEFISSO ), true ) ) {
+		if ( ! in_array( $atto->post_status, array( ChiusuraPubblicazione::PUBBLICATO, ChiusuraPubblicazione::CONCLUSO, ChiusuraPubblicazione::DEFISSO ), true ) ) {
 			return new \WP_Error(
 				'albo_atto_non_pubblicato',
-				__( 'L\'atto non si annulla: si annulla soltanto un atto pubblicato o tolto dall\'albo. Una bozza si corregge, un atto in verifica si rimanda in bozza.', 'albo-pretorio-pa' )
+				__( 'L\'atto non si annulla: si annulla soltanto un atto pubblicato, con la pubblicazione conclusa o tolto dall\'albo. Una bozza si corregge, un atto in verifica si rimanda in bozza.', 'albo-pretorio-pa' )
 			);
 		}
 
@@ -1128,7 +1321,7 @@ final class Passaggi {
 		if ( is_wp_error( $mappa ) || ! isset( $mappa[ Permessi::CHIAVE_DEFISSIONE ] ) || ! current_user_can( $mappa[ Permessi::CHIAVE_DEFISSIONE ] ) ) {
 			return new \WP_Error(
 				'albo_annullamento_non_permesso',
-				ChiusuraPubblicazione::DEFISSO === $atto->post_status ? __( 'L\'atto resta com\'era: per annullarlo serve il permesso di annullare e defiggere gli atti, e non si possiede.', 'albo-pretorio-pa' ) : __( 'L\'atto resta pubblicato: per annullarlo serve il permesso di annullare e defiggere gli atti, e non si possiede.', 'albo-pretorio-pa' )
+				ChiusuraPubblicazione::PUBBLICATO !== $atto->post_status ? __( 'L\'atto resta com\'era: per annullarlo serve il permesso di annullare e defiggere gli atti, e non si possiede.', 'albo-pretorio-pa' ) : __( 'L\'atto resta pubblicato: per annullarlo serve il permesso di annullare e defiggere gli atti, e non si possiede.', 'albo-pretorio-pa' )
 			);
 		}
 
@@ -1137,7 +1330,7 @@ final class Passaggi {
 		if ( '' === $motivo ) {
 			return new \WP_Error(
 				'albo_motivo_mancante',
-				ChiusuraPubblicazione::DEFISSO === $stato ? __( 'L\'atto resta com\'era: per annullarlo serve il motivo, che finisce nel registro delle modifiche.', 'albo-pretorio-pa' ) : __( 'L\'atto resta pubblicato: per annullarlo serve il motivo, che finisce nel registro delle modifiche e che il pubblico legge accanto all\'atto fino alla sua data di fine.', 'albo-pretorio-pa' )
+				ChiusuraPubblicazione::PUBBLICATO !== $stato ? __( 'L\'atto resta com\'era: per annullarlo serve il motivo, che finisce nel registro delle modifiche.', 'albo-pretorio-pa' ) : __( 'L\'atto resta pubblicato: per annullarlo serve il motivo, che finisce nel registro delle modifiche e che il pubblico legge accanto all\'atto fino alla sua data di fine.', 'albo-pretorio-pa' )
 			);
 		}
 
@@ -1299,6 +1492,13 @@ final class Passaggi {
 			return new \WP_Error(
 				'albo_atto_gia_defisso',
 				__( 'L\'atto e\' gia\' stato tolto dall\'albo: causa e motivo restano quelli registrati.', 'albo-pretorio-pa' )
+			);
+		}
+
+		if ( ChiusuraPubblicazione::CONCLUSO === $atto->post_status ) {
+			return new \WP_Error(
+				'albo_atto_gia_scaduto',
+				__( 'L\'atto resta com\'era: la sua pubblicazione e\' gia\' finita, quindi non c\'e\' niente da anticipare. E\' gia\' fuori dalla vista pubblica.', 'albo-pretorio-pa' )
 			);
 		}
 
@@ -2086,9 +2286,11 @@ final class Passaggi {
 
 		$errore = new \WP_Error(
 			'albo_atto_non_annullato',
-			ChiusuraPubblicazione::DEFISSO === $stato
-				? __( 'L\'atto resta tolto dall\'albo e com\'era: una delle scritture dell\'annullamento non e\' riuscita, e tutto e\' tornato come prima.', 'albo-pretorio-pa' )
-				: __( 'L\'atto resta pubblicato e com\'era: una delle scritture dell\'annullamento non e\' riuscita, e tutto e\' tornato come prima.', 'albo-pretorio-pa' )
+			match ( $stato ) {
+				ChiusuraPubblicazione::DEFISSO  => __( 'L\'atto resta tolto dall\'albo e com\'era: una delle scritture dell\'annullamento non e\' riuscita, e tutto e\' tornato come prima.', 'albo-pretorio-pa' ),
+				ChiusuraPubblicazione::CONCLUSO => __( 'L\'atto resta con la pubblicazione conclusa e com\'era: una delle scritture dell\'annullamento non e\' riuscita, e tutto e\' tornato come prima.', 'albo-pretorio-pa' ),
+				default                         => __( 'L\'atto resta pubblicato e com\'era: una delle scritture dell\'annullamento non e\' riuscita, e tutto e\' tornato come prima.', 'albo-pretorio-pa' ),
+			}
 		);
 
 		foreach ( $motivo->get_error_codes() as $codice ) {
@@ -2971,6 +3173,7 @@ final class Passaggi {
 
 			$partenze = array();
 			$prime    = array();
+			$riaperti = array();
 
 			foreach ( $atti as $atto_id => $atto ) {
 				if ( is_wp_error( $esito ) ) {
@@ -2980,16 +3183,26 @@ final class Passaggi {
 				$partenza = self::fotografia( $atto_id );
 				$prima    = self::voci_automatiche( $atto_id, 'modifica_fine_pubblicazione' );
 
+				// Un atto concluso alla scadenza si riapre: lo stato, letto con la fotografia, torna pubblicato insieme alla fine nuova.
+				$campi  = is_array( $partenza ) && ChiusuraPubblicazione::CONCLUSO === ( $partenza['riga']['post_status'] ?? null ) ? array( 'post_status' => ChiusuraPubblicazione::PUBBLICATO ) : array();
+				$aperta = array() === $campi ? 0 : self::voci_automatiche( $atto_id, 'pubblicazione' );
+
 				if ( null === $partenza ) {
 					$esito = self::errore_lettura();
 				} elseif ( is_wp_error( $prima ) ) {
 					$esito = $prima;
+				} elseif ( is_wp_error( $aperta ) ) {
+					$esito = $aperta;
 				} else {
 					$partenze[ $atto_id ] = $partenza;
 					$prime[ $atto_id ]    = $prima;
 					$esito                = self::blocca( $atto_id, $partenza );
 
-					self::inizia( $atto_id, array(), $atto['nuova'], 'proroga' );
+					if ( array() !== $campi ) {
+						$riaperti[ $atto_id ] = $aperta;
+					}
+
+					self::inizia( $atto_id, $campi, $atto['nuova'], 'proroga' );
 				}
 			}
 
@@ -3039,6 +3252,18 @@ final class Passaggi {
 					break;
 				}
 
+				if ( isset( $riaperti[ $atto_id ] ) ) {
+					$esito = self::scrivi_stato( $atto_id, self::$in_corso[ $atto_id ]['campi'] );
+
+					if ( ! is_wp_error( $esito ) ) {
+						$esito = self::controlla_voce_automatica( $atto_id, 'pubblicazione', $riaperti[ $atto_id ] );
+					}
+
+					if ( is_wp_error( $esito ) ) {
+						break;
+					}
+				}
+
 				$esito = conformita_core_imposta_fine_pubblicazione( $atto_id, $atto['nuova'] );
 
 				if ( ! is_wp_error( $esito ) ) {
@@ -3075,7 +3300,7 @@ final class Passaggi {
 					break;
 				}
 
-				$esito = self::controlla_invariato( $atto_id, $partenze[ $atto_id ], array(), $atto['nuova'] );
+				$esito = self::controlla_invariato( $atto_id, $partenze[ $atto_id ], isset( $riaperti[ $atto_id ] ) ? array( 'post_status' => ChiusuraPubblicazione::PUBBLICATO ) : array(), $atto['nuova'] );
 			}
 
 			if ( is_wp_error( $esito ) ) {

@@ -186,7 +186,7 @@ final class RiquadroPassaggi {
 
 		$in_verifica = ChiusuraPubblicazione::IN_VERIFICA === $atto->post_status && current_user_can( 'publish_post', $atto->ID );
 
-		if ( ! $in_verifica && ! in_array( $atto->post_status, array( ChiusuraPubblicazione::PUBBLICATO, ChiusuraPubblicazione::ANNULLATO, ChiusuraPubblicazione::DEFISSO ), true ) ) {
+		if ( ! $in_verifica && ! in_array( $atto->post_status, array( ChiusuraPubblicazione::PUBBLICATO, ChiusuraPubblicazione::CONCLUSO, ChiusuraPubblicazione::ANNULLATO, ChiusuraPubblicazione::DEFISSO ), true ) ) {
 			return;
 		}
 
@@ -247,6 +247,14 @@ final class RiquadroPassaggi {
 			self::oscuramento( $atto );
 			self::annullamento( $atto );
 			self::defissione( $atto );
+			return;
+		}
+
+		if ( ChiusuraPubblicazione::CONCLUSO === $atto->post_status ) {
+			self::pubblicato( $atto );
+			self::sostituzioni( $atto );
+			self::concluso();
+			self::annullamento( $atto );
 			return;
 		}
 
@@ -572,7 +580,7 @@ final class RiquadroPassaggi {
 		printf(
 			'<p class="description" id="%1$s-descrizione">%2$s</p>',
 			esc_attr( self::CAMPO_MOTIVO_ANNULLAMENTO ),
-			ChiusuraPubblicazione::DEFISSO === $atto->post_status
+			in_array( $atto->post_status, array( ChiusuraPubblicazione::DEFISSO, ChiusuraPubblicazione::CONCLUSO ), true )
 				? esc_html__( 'Obbligatorio. Il motivo finisce nel registro delle modifiche. L\'atto e\' gia\' fuori dalla vista pubblica e ci resta. L\'annullamento non si ritira: una correzione e\' un atto nuovo.', 'albo-pretorio-pa' )
 				: esc_html__( 'Obbligatorio. Il motivo finisce nel registro delle modifiche e, fino alla data di fine, nell\'avviso che il pubblico legge al posto dell\'atto. I documenti non si scaricano piu\'. L\'annullamento non si ritira: una correzione e\' un atto nuovo.', 'albo-pretorio-pa' )
 		);
@@ -677,6 +685,14 @@ final class RiquadroPassaggi {
 		}
 
 		printf( '<p class="description">%s</p>', esc_html__( 'La fine della pubblicazione e\' il giorno prima della defissione, cosi\' che l\'atto sparisca subito dalla vista pubblica. Un atto tolto dall\'albo non si modifica e non torna pubblicato; si puo\' soltanto annullare.', 'albo-pretorio-pa' ) );
+	}
+
+	/**
+	 * L'atto arrivato regolarmente alla fine (ALBO-03).
+	 */
+	private static function concluso(): void {
+		printf( '<p><strong>%s</strong></p>', esc_html__( 'Pubblicazione conclusa', 'albo-pretorio-pa' ) );
+		printf( '<p class="description">%s</p>', esc_html__( 'Il periodo di pubblicazione e\' finito alla data di fine e l\'atto e\' uscito dalla vista pubblica. Lo stato lo ha scritto il sistema il giorno dopo. Un atto concluso non si modifica; lo riapre soltanto una proroga per disservizio, e si puo\' annullare.', 'albo-pretorio-pa' ) );
 	}
 
 	/**

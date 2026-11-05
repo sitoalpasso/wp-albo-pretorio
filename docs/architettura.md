@@ -69,8 +69,9 @@ ATTO
  |       oscurata, senza far ripartire il termine (ALBO-12)
  |       [core: MotoreScadenza (filtro in lettura), core: Indicizzazione]
  |
- +--> viene defisso alla scadenza (o prima, con motivo)
- |       il cron di sistema cambia lo stato; il filtro in lettura lo copre
+ +--> conclude la pubblicazione alla scadenza, o e' tolto prima con motivo
+ |       il cron di sistema porta lo stato a "pubblicazione conclusa"
+ |       (ALBO-03); il filtro in lettura lo copre
  |       gia' dal primo istante anche se il cron e' fermo
  |       viene scattato il referto: fotografia immutabile
  |       IPOTESI DA CONFERMARE: il referto poggia sulla prassi
@@ -120,19 +121,25 @@ criterio con cui il disegno è stato scelto fra tre possibili, sta nella nota in
          chi pubblica, dopo la conferma esplicita del
          controllo sui dati personali. Tutto o niente
 
-  PUBBLICATO  ------------------------------->  DEFISSO
+  PUBBLICATO  ------------------------------->  CONCLUSO
          il compito pianificato, alla scadenza.
+         "Pubblicazione conclusa": la fine regolare.
          REGISTRAZIONE, NON INTERRUTTORE: l'atto era gia'
          invisibile dalla mezzanotte per opera del filtro
          in lettura, e se il compito non gira non cambia
          niente di cio' che il pubblico vede
+
+  CONCLUSO  --------------------------------->  PUBBLICATO
+         soltanto la proroga per disservizio, insieme
+         alla fine nuova, se un giorno attestato cade
+         nel periodo dell'atto (A-135)
 
   PUBBLICATO  ------------------------------->  DEFISSO
          chi pubblica, con motivazione, e soltanto su un
          atto NON ancora scaduto: su uno scaduto non c'e'
          niente da anticipare
 
-  PUBBLICATO o DEFISSO  ---------------------->  ANNULLATO
+  PUBBLICATO, CONCLUSO o DEFISSO  ------------>  ANNULLATO
          chi pubblica, con motivazione. L'atto conserva
          numero, stato e motivo
 
@@ -251,15 +258,15 @@ in cui un documento diventa piu' pericoloso della sua assenza.
 **Il motore di scadenza va contato per meta'**, ed e' la distinzione che conta di piu' in
 questa tabella. Il **filtro a ogni lettura** esiste ed e' quello da cui dipende la
 conformita': un atto scaduto non compare, anche se nessun compito pianificato ha mai girato.
-Il **compito pianificato** che porta lo stato memorizzato a defisso **non esiste ancora**.
-Chiamare "motore" l'insieme delle due parti e segnarlo come costruito farebbe credere
-disponibile la meta' che manca.
+Il **compito pianificato** che porta lo stato memorizzato a "pubblicazione conclusa" esiste
+dall'interfaccia `1.15.0` del componente comune, e l'albo lo usa dalla `1.17.0`. Resta
+fuori l'avviso quando il battito invecchia (ALBO-19).
 
 | Meccanismo di core | Cosa fa per l'albo | Requisiti | Esiste oggi |
 |---|---|---|---|
 | **Filtro di scadenza a ogni lettura** | A ogni richiesta pubblica l'atto scaduto non compare su nessuno dei percorsi coperti, anche se nessun compito pianificato ha mai girato. È la parte da cui dipende la conformità | ALBO-05, ALBO-18, ALBO-21 | **sì** |
-| **Compito pianificato di aggiornamento** | Fa il lavoro pesante alla scadenza: porta lo stato memorizzato a defisso e scrive una voce nel registro delle modifiche per ogni atto toccato. **Non è ancora costruito**. Per esserlo ha bisogno anche del **registro delle modifiche**, che esiste dall'interfaccia `1.4.0`: sono due pezzi distinti e il primo dipende dal secondo. La sua assenza non rende visibile un atto scaduto, perché la visibilità dipende dal filtro qui sopra e non da questo | ALBO-03 | **no, pianificato** |
-| Battito di controllo | Timestamp a ogni esecuzione del cron, avviso al responsabile se invecchia | ALBO-19 | no, pianificato |
+| **Compito pianificato di aggiornamento** | Ogni ora, chiamato dal cron di sistema, porta a "pubblicazione conclusa" gli atti pubblicati con la fine passata, 500 per giro; il componente comune scrive da sé la voce di rimozione nel registro. La sua assenza non rende visibile un atto scaduto, perché la visibilità dipende dal filtro qui sopra e non da questo, e dall'interfaccia `1.17.0` il filtro tratta il concluso come uno scaduto (A-355) | ALBO-03 | **sì** |
+| Battito di controllo | Il componente comune scrive il battito a ogni esecuzione riuscita; manca l'avviso al responsabile se invecchia | ALBO-19 | battito sì, avviso pianificato |
 | **Consegna allegati** | I file stanno in cartella protetta, il deposito si rifiuta finché il server non risulta negare l'accesso diretto, e si scaricano solo da un punto di consegna che rifà i controlli a ogni richiesta. L'albo la usa dall'interfaccia `1.3.0` | ALBO-05, ALBO-18, ALBO-20 | **sì** |
 | **Registro delle modifiche** | Log solo in aggiunta: chi, cosa, quando, perché. Le voci dei passaggi di stato le scrive da sé; l'albo aggiunge quelle che solo lui conosce. L'albo lo usa dall'interfaccia `1.4.0` | ALBO-10 | **sì** |
 | Controllo indicizzazione | Applica la politica dichiarata: noindex e fuori sitemap | ALBO-06 | no, pianificato |

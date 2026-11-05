@@ -728,7 +728,7 @@ final class DocumentiFermi {
 
 		$righe = Lettura::righe(
 			$wpdb->prepare(
-				'SELECT m.post_id FROM %i AS m JOIN %i AS documento ON documento.ID = m.post_id JOIN %i AS atto ON atto.ID = documento.post_parent WHERE m.meta_key = %s AND documento.post_type = %s AND atto.post_type = %s AND atto.post_status IN ( %s, %s, %s, %s ) LIMIT 1',
+				'SELECT m.post_id FROM %i AS m JOIN %i AS documento ON documento.ID = m.post_id JOIN %i AS atto ON atto.ID = documento.post_parent WHERE m.meta_key = %s AND documento.post_type = %s AND atto.post_type = %s AND atto.post_status IN ( %s, %s, %s, %s, %s ) LIMIT 1',
 				$wpdb->postmeta,
 				$wpdb->posts,
 				$wpdb->posts,
@@ -738,7 +738,8 @@ final class DocumentiFermi {
 				ChiusuraPubblicazione::IN_VERIFICA,
 				ChiusuraPubblicazione::PUBBLICATO,
 				ChiusuraPubblicazione::ANNULLATO,
-				ChiusuraPubblicazione::DEFISSO
+				ChiusuraPubblicazione::DEFISSO,
+				ChiusuraPubblicazione::CONCLUSO
 			),
 			array( 'post_id' )
 		);
