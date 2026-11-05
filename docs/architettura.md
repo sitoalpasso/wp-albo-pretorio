@@ -259,14 +259,15 @@ in cui un documento diventa piu' pericoloso della sua assenza.
 questa tabella. Il **filtro a ogni lettura** esiste ed e' quello da cui dipende la
 conformita': un atto scaduto non compare, anche se nessun compito pianificato ha mai girato.
 Il **compito pianificato** che porta lo stato memorizzato a "pubblicazione conclusa" esiste
-dall'interfaccia `1.15.0` del componente comune, e l'albo lo usa dalla `1.17.0`. Resta
-fuori l'avviso quando il battito invecchia (ALBO-19).
+dall'interfaccia `1.15.0` del componente comune, e l'albo lo usa dalla `1.17.0`.
+L'avviso quando il battito invecchia (ALBO-19) e' dell'albo: schermata **Controllo del
+compito orario**.
 
 | Meccanismo di core | Cosa fa per l'albo | Requisiti | Esiste oggi |
 |---|---|---|---|
 | **Filtro di scadenza a ogni lettura** | A ogni richiesta pubblica l'atto scaduto non compare su nessuno dei percorsi coperti, anche se nessun compito pianificato ha mai girato. È la parte da cui dipende la conformità | ALBO-05, ALBO-18, ALBO-21 | **sì** |
 | **Compito pianificato di aggiornamento** | Ogni ora, chiamato dal cron di sistema, porta a "pubblicazione conclusa" gli atti pubblicati con la fine passata, 500 per giro; il componente comune scrive da sé la voce di rimozione nel registro. La sua assenza non rende visibile un atto scaduto, perché la visibilità dipende dal filtro qui sopra e non da questo, e dall'interfaccia `1.17.0` il filtro tratta il concluso come uno scaduto (A-355) | ALBO-03 | **sì** |
-| Battito di controllo | Il componente comune scrive il battito a ogni esecuzione riuscita; manca l'avviso al responsabile se invecchia | ALBO-19 | battito sì, avviso pianificato |
+| Battito di controllo | Il componente comune scrive il battito a ogni esecuzione riuscita; l'albo lo guarda a ogni richiesta e, oltre la soglia scelta dall'amministrazione, manda un messaggio di posta ai destinatari e lo dice in bacheca a chi pubblica | ALBO-19 | **sì** |
 | **Consegna allegati** | I file stanno in cartella protetta, il deposito si rifiuta finché il server non risulta negare l'accesso diretto, e si scaricano solo da un punto di consegna che rifà i controlli a ogni richiesta. L'albo la usa dall'interfaccia `1.3.0` | ALBO-05, ALBO-18, ALBO-20 | **sì** |
 | **Registro delle modifiche** | Log solo in aggiunta: chi, cosa, quando, perché. Le voci dei passaggi di stato le scrive da sé; l'albo aggiunge quelle che solo lui conosce. L'albo lo usa dall'interfaccia `1.4.0` | ALBO-10 | **sì** |
 | Controllo indicizzazione | Applica la politica dichiarata: noindex e fuori sitemap | ALBO-06 | no, pianificato |
