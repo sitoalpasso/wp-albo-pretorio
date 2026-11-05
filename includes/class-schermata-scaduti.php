@@ -219,7 +219,7 @@ final class SchermataScaduti {
 
 		$argomenti = array(
 			'post_type'           => TIPO,
-			'post_status'         => array( ChiusuraPubblicazione::PUBBLICATO, ChiusuraPubblicazione::ANNULLATO, ChiusuraPubblicazione::DEFISSO ),
+			'post_status'         => array( ChiusuraPubblicazione::PUBBLICATO, ChiusuraPubblicazione::CONCLUSO, ChiusuraPubblicazione::ANNULLATO, ChiusuraPubblicazione::DEFISSO ),
 			'posts_per_page'      => self::PER_PAGINA,
 			'paged'               => max( 1, $ricerca['pagina'] ),
 			'ignore_sticky_posts' => true,
@@ -531,7 +531,7 @@ final class SchermataScaduti {
 		 * si dice invece di mostrare un collegamento che rifiuterebbe.
 		 */
 		$mappa    = Permessi::mappa();
-		$apribili = ChiusuraPubblicazione::PUBBLICATO === get_post_status( $atto ) || ( ! is_wp_error( $mappa ) && current_user_can( $mappa['edit_posts'] ) );
+		$apribili = in_array( get_post_status( $atto ), array( ChiusuraPubblicazione::PUBBLICATO, ChiusuraPubblicazione::CONCLUSO ), true ) || ( ! is_wp_error( $mappa ) && current_user_can( $mappa['edit_posts'] ) );
 
 		if ( array() !== $documenti && ! $apribili ) {
 			if ( $annullato ) {

@@ -153,11 +153,23 @@ final class ChiusuraPubblicazione {
 	const DEFISSO = 'albo_defisso';
 
 	/**
+	 * Lo stato dell'atto arrivato regolarmente alla fine: non pubblico per WordPress (ALBO-03).
+	 *
+	 * Lo scrive il compito alla scadenza del meccanismo comune, il giorno dopo
+	 * la data di fine. Come il defisso registra quello che e' accaduto e non
+	 * causa l'invisibilita', che dipende dalla data letta. Lo riapre soltanto
+	 * la proroga per disservizio.
+	 *
+	 * @var string
+	 */
+	const CONCLUSO = 'albo_concluso';
+
+	/**
 	 * Gli stati in cui ogni scrittura si ferma prima di cominciare.
 	 *
 	 * @var array<int, string>
 	 */
-	const STATI_FERMI = array( 'pending', 'publish', 'albo_annullato', 'albo_defisso' );
+	const STATI_FERMI = array( 'pending', 'publish', 'albo_annullato', 'albo_defisso', 'albo_concluso' );
 
 	/**
 	 * I campi che WordPress riscrive da se' a ogni scrittura, lasciati com'e' li propone.
@@ -375,6 +387,12 @@ final class ChiusuraPubblicazione {
 			);
 		}
 
+		if ( self::CONCLUSO === $stato ) {
+			return array(
+				'albo_atto_concluso' => __( 'La pubblicazione dell\'atto e\' conclusa: non si modifica, non torna pubblicato e non si cancella, da nessuno. Lo riapre soltanto una proroga per disservizio; si puo\' annullare.', 'albo-pretorio-pa' ),
+			);
+		}
+
 		if ( self::DEFISSO === $stato ) {
 			return array(
 				'albo_atto_defisso' => __( 'L\'atto e\' stato tolto dall\'albo prima della scadenza: non si modifica, non torna pubblicato e non si cancella, da nessuno. Resta nel registro con il suo numero, la causa e il motivo; si puo\' soltanto annullare.', 'albo-pretorio-pa' ),
@@ -475,10 +493,12 @@ final class ChiusuraPubblicazione {
 		 * concessione si da' a un atto in verifica, alla bozza che
 		 * l'importazione da Albo Pretorio On line porta a pubblicato,
 		 * all'atto pubblicato che l'annullamento porta ad annullato o la
-		 * defissione anticipata a defisso, e all'atto defisso che
-		 * l'annullamento porta ad annullato.
+		 * defissione anticipata a defisso o la conclusione alla scadenza a
+		 * concluso, all'atto defisso che l'annullamento porta ad annullato, e
+		 * all'atto concluso che l'annullamento porta ad annullato o la proroga
+		 * di nuovo a pubblicato.
 		 */
-		if ( ( self::IN_VERIFICA === $stato || ( 'draft' === $stato && Passaggi::importazione_in_corso( $atto_id ) ) || ( self::PUBBLICATO === $stato && ( Passaggi::annullamento_in_corso( $atto_id ) || Passaggi::defissione_in_corso( $atto_id ) ) ) || ( self::DEFISSO === $stato && Passaggi::annullamento_in_corso( $atto_id ) ) )
+		if ( ( self::IN_VERIFICA === $stato || ( 'draft' === $stato && Passaggi::importazione_in_corso( $atto_id ) ) || ( self::PUBBLICATO === $stato && ( Passaggi::annullamento_in_corso( $atto_id ) || Passaggi::defissione_in_corso( $atto_id ) || Passaggi::conclusione_in_corso( $atto_id ) ) ) || ( self::DEFISSO === $stato && Passaggi::annullamento_in_corso( $atto_id ) ) || ( self::CONCLUSO === $stato && ( Passaggi::annullamento_in_corso( $atto_id ) || Passaggi::riapertura_in_corso( $atto_id ) ) ) )
 			&& Passaggi::in_corso( $atto_id ) && null !== self::consuma_concessione( $atto_id, $postarr ) ) {
 			return $vuoto;
 		}
@@ -967,7 +987,7 @@ final class ChiusuraPubblicazione {
 		} elseif ( null !== $tipo || null !== self::valore_scritto( $insieme, 'post_status' ) ) {
 			$condizione = $wpdb->prepare( '%i.`post_type` <> %s', $wpdb->posts, TIPO );
 		} else {
-			$condizione = $wpdb->prepare( 'NOT ( %i.`post_type` = %s AND %i.`post_status` IN ( %s, %s, %s, %s ) )', $wpdb->posts, TIPO, $wpdb->posts, self::IN_VERIFICA, self::PUBBLICATO, self::ANNULLATO, self::DEFISSO );
+			$condizione = $wpdb->prepare( 'NOT ( %i.`post_type` = %s AND %i.`post_status` IN ( %s, %s, %s, %s, %s ) )', $wpdb->posts, TIPO, $wpdb->posts, self::IN_VERIFICA, self::PUBBLICATO, self::ANNULLATO, self::DEFISSO, self::CONCLUSO );
 		}
 
 		if ( null === $dove ) {
@@ -1559,7 +1579,7 @@ final class ChiusuraPubblicazione {
 
 		$atti = Lettura::righe(
 			$wpdb->prepare(
-				'SELECT m.post_id FROM %i m JOIN %i p ON p.ID = m.post_id WHERE m.meta_key = %s AND p.post_type = %s AND p.post_status IN ( %s, %s, %s, %s )',
+				'SELECT m.post_id FROM %i m JOIN %i p ON p.ID = m.post_id WHERE m.meta_key = %s AND p.post_type = %s AND p.post_status IN ( %s, %s, %s, %s, %s )',
 				$wpdb->postmeta,
 				$wpdb->posts,
 				$chiave,
@@ -1567,7 +1587,8 @@ final class ChiusuraPubblicazione {
 				self::IN_VERIFICA,
 				self::PUBBLICATO,
 				self::ANNULLATO,
-				self::DEFISSO
+				self::DEFISSO,
+				self::CONCLUSO
 			),
 			array( 'post_id' )
 		);

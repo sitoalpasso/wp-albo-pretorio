@@ -33,6 +33,11 @@ trait AmbienteAlbo {
 	protected function azzera_ambiente_albo(): void {
 		\Conformita_Core_Tipi::azzera();
 		\Conformita_Core_Sezioni::azzera();
+
+		if ( class_exists( '\Conformita_Core_Compito_Scadenza' ) ) {
+			\Conformita_Core_Compito_Scadenza::azzera();
+		}
+
 		\AlboPretorioPa\Avvio::azzera();
 		\AlboPretorioPa\TipoAtto::azzera();
 		\AlboPretorioPa\Storico::azzera();

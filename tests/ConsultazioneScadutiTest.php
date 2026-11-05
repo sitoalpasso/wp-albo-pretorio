@@ -1,14 +1,15 @@
 <?php
 /**
  * La consultazione riservata degli atti scaduti: righe A-180..A-185 (ALBO-34),
- * con l'annullato scaduto (A-230), l'atto tolto dall'albo (A-242) e l'effetto
- * della rimozione sul periodo (A-248).
+ * con l'annullato scaduto (A-230), l'atto tolto dall'albo (A-242), l'effetto
+ * della rimozione sul periodo (A-248) e l'atto con la pubblicazione conclusa
+ * dal compito alla scadenza (A-354).
  *
  * La schermata vive nell'amministrazione, dove il filtro di scadenza del
  * meccanismo comune non si applica: le prove la aprono con lo schermo
  * dell'amministrazione impostato, come accade su un sito vero, e con
- * l'orologio fissato. Il compito pianificato non gira mai: lo stato resta
- * pubblicato, ed e' la data a dire chi e' scaduto.
+ * l'orologio fissato. Il compito pianificato gira solo in A-354: altrove lo
+ * stato resta pubblicato, ed e' la data a dire chi e' scaduto.
  *
  * Che la consultazione non riapra niente sul sito pubblico lo provano A-175,
  * A-177 e A-179, ripetute anche per chi ha soltanto questo permesso.
@@ -873,5 +874,58 @@ class ConsultazioneScadutiTest extends \WP_UnitTestCase {
 		$this->assertSame( 1, preg_match( '/<tr data-atto="' . $naturale . '">(.*?)<\/tr>/s', $contenuto, $trovata ), 'Precondizione: la riga del defisso per scadenza naturale.' );
 		$this->assertStringNotContainsString( 'Effetto sul periodo', $trovata[1], 'Senza defissione anticipata nessun effetto.' );
 		$this->assertStringNotContainsString( 'Tolto dall&#039;albo', $trovata[1], 'E nessuna defissione.' );
+	}
+
+	/**
+	 * A-354: l'atto concluso dal compito alla scadenza resta nella consultazione, con i documenti.
+	 *
+	 * Il compito gira il 17 ottobre alle 10:00, come lo esegue il cron di
+	 * sistema, e porta l'atto a "Pubblicazione conclusa". Chi ha il solo
+	 * permesso di consultare lo trova elencato, con il collegamento al
+	 * documento, e seguendolo apre proprio quel file. Un abbonato no. Prima
+	 * del compito lo stesso documento si apriva allo stesso modo: il compito
+	 * non toglie niente a chi consulta.
+	 */
+	public function test_a354_concluso_in_consultazione(): void {
+		$atto      = $this->pubblicato_il( '2041-10-01 09:30:00', 'Graduatoria conclusa di prova' );
+		$documento = (int) DocumentiAtto::principale( $atto );
+
+		$this->fissa_orologi( '2041-10-17 10:00:00' );
+		$prima = $this->consegna_come( $this->consultatore, $documento );
+		$this->assertCount( 1, $prima );
+		$this->assertSame( 200, $prima[0]['stato'], 'Precondizione: prima del compito chi consulta apre il documento.' );
+
+		$esito = $this->come(
+			0,
+			static function () {
+				return conformita_core_esegui_compito_scadenza();
+			}
+		);
+		$this->assertIsArray( $esito, is_wp_error( $esito ) ? $esito->get_error_message() : 'Precondizione: il compito.' );
+		clean_post_cache( $atto );
+		$this->assertSame( ChiusuraPubblicazione::CONCLUSO, get_post_status( $atto ), 'Precondizione: l\'atto e\' concluso.' );
+
+		$contenuto = (string) $this->schermata( $this->consultatore );
+		$this->assertContains( $atto, $this->elencati( $contenuto ), 'Chi consulta trova l\'atto concluso nell\'elenco.' );
+		$this->assertSame( 1, preg_match( '/<tr data-atto="' . $atto . '">(.*?)<\/tr>/s', $contenuto, $riga ), 'La riga dell\'atto.' );
+		$this->assertStringNotContainsString( 'Tolto dall&#039;albo', $riga[1], 'Non e\' detto tolto dall\'albo.' );
+		$this->assertSame( 1, preg_match( '/<a href="([^"]+)"/', $riga[1], $collegamento ), 'Il collegamento al documento.' );
+
+		$indirizzo = html_entity_decode( $collegamento[1] );
+		$this->assertSame( html_entity_decode( (string) conformita_core_indirizzo_consegna_amministrativa( $documento ) ), $indirizzo, 'E\' quello della consegna amministrativa.' );
+
+		$consegnate = $this->consegna_come( $this->consultatore, $documento, $indirizzo );
+		$this->assertCount( 1, $consegnate );
+		$this->assertSame( 200, $consegnate[0]['stato'], 'Chi consulta apre il documento dell\'atto concluso.' );
+		$this->assertSame( realpath( get_attached_file( $documento ) ), $consegnate[0]['percorso'], 'Ed e\' proprio il suo file.' );
+
+		$abbonato   = self::factory()->user->create( array( 'role' => 'subscriber' ) );
+		$consegnate = $this->consegna_come( $abbonato, $documento, $indirizzo );
+		$this->assertCount( 1, $consegnate );
+		$this->assertSame( 404, $consegnate[0]['stato'], 'Un abbonato non lo apre.' );
+
+		$consegnate = $this->consegna_come( 0, $documento, $indirizzo );
+		$this->assertCount( 1, $consegnate );
+		$this->assertNotSame( 200, $consegnate[0]['stato'], 'Chi non e\' entrato non lo apre.' );
 	}
 }

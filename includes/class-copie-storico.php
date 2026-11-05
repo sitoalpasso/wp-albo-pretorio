@@ -108,8 +108,8 @@ final class CopieStorico {
 	/**
 	 * L'atto puo' entrare nello storico: e' arrivato regolarmente alla fine.
 	 *
-	 * Pubblicato, con il numero di registro, con la fine passata nel fuso del
-	 * sito. Non un annullato, non un atto tolto dall'albo prima della fine:
+	 * Pubblicato o concluso alla scadenza, con il numero di registro, con la
+	 * fine passata nel fuso del sito. Non un annullato, non un atto tolto dall'albo prima della fine:
 	 * il loro documento non si rimette in circolazione, nemmeno oscurato.
 	 * Gli importati scaduti entrano come gli altri.
 	 *
@@ -123,7 +123,7 @@ final class CopieStorico {
 			return self::errore( 'albo_copia_non_atto', __( 'Copia non creata: il contenuto indicato non e\' un atto dell\'albo.', 'albo-pretorio-pa' ) );
 		}
 
-		if ( ChiusuraPubblicazione::PUBBLICATO !== $contenuto->post_status ) {
+		if ( ! in_array( $contenuto->post_status, array( ChiusuraPubblicazione::PUBBLICATO, ChiusuraPubblicazione::CONCLUSO ), true ) ) {
 			return self::errore( 'albo_copia_non_regolare', __( 'Copia non creata: nello storico entrano soltanto gli atti arrivati regolarmente alla fine, non quelli annullati o tolti dall\'albo prima della scadenza.', 'albo-pretorio-pa' ) );
 		}
 

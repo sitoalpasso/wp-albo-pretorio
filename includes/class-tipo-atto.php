@@ -178,6 +178,13 @@ final class TipoAtto {
 
 		self::registra_stato_annullato();
 		self::registra_stato_defisso();
+		self::registra_stato_concluso();
+
+		$scadenza = self::registra_scadenza();
+
+		if ( is_wp_error( $scadenza ) ) {
+			return $scadenza;
+		}
 
 		self::$completa = true;
 
@@ -376,6 +383,63 @@ final class TipoAtto {
 				'show_in_admin_status_list' => true,
 			)
 		);
+	}
+
+	/**
+	 * Lo stato dell'atto arrivato regolarmente alla fine (ALBO-03).
+	 *
+	 * **Non pubblico**, come il defisso, e come il defisso non e' lo stato a
+	 * togliere l'atto dalla vista: l'atto e' scaduto per la data letta, e il
+	 * compito alla scadenza scrive lo stato dopo. Protetto, cosi' che la
+	 * schermata dell'atto si apra a chi lo gestisce, e contato fra gli stati
+	 * dell'elenco degli atti.
+	 */
+	private static function registra_stato_concluso(): void {
+		if ( null !== get_post_status_object( ChiusuraPubblicazione::CONCLUSO ) ) {
+			return;
+		}
+
+		register_post_status(
+			ChiusuraPubblicazione::CONCLUSO,
+			array(
+				'label'                     => _x( 'Pubblicazione conclusa', 'stato dell\'atto', 'albo-pretorio-pa' ),
+				/* translators: %s: numero degli atti con la pubblicazione conclusa alla scadenza. */
+				'label_count'               => _n_noop( 'Pubblicazione conclusa <span class="count">(%s)</span>', 'Pubblicazione conclusa <span class="count">(%s)</span>', 'albo-pretorio-pa' ),
+				'public'                    => false,
+				'protected'                 => true,
+				'private'                   => false,
+				'internal'                  => false,
+				'exclude_from_search'       => true,
+				'show_in_admin_all_list'    => true,
+				'show_in_admin_status_list' => true,
+			)
+		);
+	}
+
+	/**
+	 * Dichiara al meccanismo comune lo stato concluso e l'azione alla scadenza (ALBO-03).
+	 *
+	 * Lo stato concluso apre i documenti a chi ha il solo permesso di
+	 * consultare gli scaduti. L'azione porta a concluso, ogni ora, gli atti
+	 * pubblicati con la fine passata. Una seconda dichiarazione nella stessa
+	 * richiesta, dopo un tentativo rimasto a meta', trova le prime gia' fatte.
+	 *
+	 * @return true|\WP_Error
+	 */
+	private static function registra_scadenza() {
+		$conclusi = conformita_core_dichiara_stati_conclusi( TIPO, array( ChiusuraPubblicazione::CONCLUSO ) );
+
+		if ( is_wp_error( $conclusi ) && 'conformita_core_conclusi_duplicato' !== $conclusi->get_error_code() ) {
+			return $conclusi;
+		}
+
+		$azione = conformita_core_registra_azione_alla_scadenza( SEZIONE, array( ChiusuraPubblicazione::PUBBLICATO ), array( Passaggi::class, 'concludi_alla_scadenza' ) );
+
+		if ( is_wp_error( $azione ) && 'conformita_core_compito_duplicato' !== $azione->get_error_code() ) {
+			return $azione;
+		}
+
+		return true;
 	}
 
 	/**

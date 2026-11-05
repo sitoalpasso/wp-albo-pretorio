@@ -193,8 +193,11 @@ final class Proroga {
 	/**
 	 * Gli atti che la proroga tocca, con la fine attuale, la fine nuova e i giorni contati.
 	 *
-	 * Si leggono gli atti pubblicati dalla banca dati. Bozze, atti in verifica
-	 * e ogni altro stato non si toccano. Un atto pubblicato senza una data di
+	 * Si leggono dalla banca dati gli atti pubblicati e quelli con la
+	 * pubblicazione conclusa alla scadenza: un atto gia' uscito dalla vista si
+	 * riapre (A-135), e il compito alla scadenza lo ha gia' segnato concluso.
+	 * Bozze, atti in verifica, annullati, tolti dall'albo prima della
+	 * scadenza e ogni altro stato non si toccano. Un atto pubblicato senza una data di
 	 * fine leggibile non si calcola e la proroga si rifiuta: e' un'anomalia da
 	 * guardare, non un atto da saltare in silenzio.
 	 *
@@ -207,10 +210,11 @@ final class Proroga {
 
 		$atti = Lettura::righe(
 			$wpdb->prepare(
-				'SELECT ID, post_date, post_title FROM %i WHERE post_type = %s AND post_status = %s ORDER BY ID',
+				'SELECT ID, post_date, post_title FROM %i WHERE post_type = %s AND post_status IN ( %s, %s ) ORDER BY ID',
 				$wpdb->posts,
 				TIPO,
-				'publish'
+				ChiusuraPubblicazione::PUBBLICATO,
+				ChiusuraPubblicazione::CONCLUSO
 			),
 			array( 'ID', 'post_date', 'post_title' )
 		);

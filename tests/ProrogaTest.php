@@ -14,6 +14,8 @@ declare( strict_types = 1 );
 
 namespace AlboPretorioPa\Tests;
 
+use AlboPretorioPa\ChiusuraPubblicazione;
+use AlboPretorioPa\Passaggi;
 use AlboPretorioPa\Proroga;
 use AlboPretorioPa\Repertorio;
 use AlboPretorioPa\SchermataProroga;
@@ -506,6 +508,80 @@ class ProrogaTest extends \WP_UnitTestCase {
 		$this->assertIsArray( $esito, is_wp_error( $esito ) ? $esito->get_error_message() : '' );
 		$this->assertSame( 1, $esito['atti'][ $id ]['giorni'] );
 		$this->assertSame( '2041-10-21', conformita_core_fine_pubblicazione( $id ) );
+	}
+
+	/**
+	 * A-353: la proroga riapre l'atto gia' concluso dal compito alla scadenza (ALBO-03, A-135).
+	 *
+	 * Lo stesso caso di A-135, con il compito che e' gia' passato: l'atto e'
+	 * concluso, e la proroga lo riporta a pubblicato insieme alla fine nuova.
+	 * Un concluso con il periodo fuori dai giorni attestati resta concluso, un
+	 * atto tolto dall'albo prima della scadenza non si riapre.
+	 */
+	public function test_a353_la_proroga_riapre_il_concluso(): void {
+		$id      = $this->pubblicato_il( '2041-09-25 09:30:00' );
+		$fuori   = $this->pubblicato_il( '2041-09-10 09:30:00' );
+		$defisso = $this->pubblicato_il( '2041-09-25 10:00:00' );
+
+		$this->assertSame( '2041-10-10', conformita_core_fine_pubblicazione( $id ), 'Precondizione.' );
+		$this->assertSame( '2041-09-25', conformita_core_fine_pubblicazione( $fuori ), 'Precondizione.' );
+
+		$this->fissa_orologi( '2041-10-08 10:00:00' );
+		$this->assertIsInt( $this->come( $this->pubblicatore, static fn () => albo_pretorio_defiggi( $defisso, 'dati_inesatti', 'Dati sbagliati.' ) ) );
+
+		// Il compito alla scadenza, l'11: tutti e due i pubblicati scaduti diventano conclusi.
+		$this->fissa_orologi( '2041-10-11 10:00:00' );
+		$this->assertSame( 2, $this->come( 0, static fn () => conformita_core_esegui_compito_scadenza() )['contenuti'] ?? null );
+
+		foreach ( array( $id, $fuori ) as $concluso ) {
+			clean_post_cache( $concluso );
+			$this->assertSame( ChiusuraPubblicazione::CONCLUSO, get_post_status( $concluso ), 'Precondizione: concluso.' );
+		}
+
+		$prima_fuori   = $this->fotografia( $fuori );
+		$prima_defisso = $this->fotografia( $defisso );
+		$aperture      = count( $this->voci_di( $id, array( 'azione' => 'pubblicazione' ) ) );
+
+		$this->fissa_orologi( '2041-10-13 11:00:00' );
+
+		$anteprima = $this->come(
+			$this->pubblicatore,
+			static fn () => Passaggi::anteprima_proroga(
+				array(
+					'giorni'       => array( '2041-10-10' ),
+					'attestazione' => 'Attestazione',
+				)
+			)
+		);
+		$this->assertIsArray( $anteprima, is_wp_error( $anteprima ) ? $anteprima->get_error_message() : '' );
+		$this->assertSame( array( $id ), array_map( 'intval', array_keys( $anteprima['atti'] ) ), 'L\'anteprima elenca il concluso da riaprire, e solo quello.' );
+
+		$esito = $this->proroga(
+			$this->pubblicatore,
+			array(
+				'giorni'       => array( '2041-10-10' ),
+				'attestazione' => 'Attestazione',
+			)
+		);
+
+		$this->assertIsArray( $esito, is_wp_error( $esito ) ? $esito->get_error_message() : '' );
+		clean_post_cache( $id );
+		$this->assertSame( 'publish', get_post_status( $id ), 'Di nuovo pubblicato.' );
+		$this->assertSame( '2041-10-14', conformita_core_fine_pubblicazione( $id ), 'Dal 13, che non conta: il 14.' );
+		$this->assertFalse( conformita_core_scaduto( $id ), 'Di nuovo consultabile.' );
+		$this->assertSame( $aperture + 1, count( $this->voci_di( $id, array( 'azione' => 'pubblicazione' ) ) ), 'Il registro del meccanismo comune ha la voce della riapertura.' );
+		$this->assertCount( 1, $this->voci_di( $id, array( 'azione' => Proroga::AZIONE_ATTO ) ), 'E quella della proroga dell\'atto.' );
+
+		clean_post_cache( $fuori );
+		$this->assertSame( ChiusuraPubblicazione::CONCLUSO, get_post_status( $fuori ), 'Fuori dai giorni attestati resta concluso.' );
+		$this->assertSame( $prima_fuori, $this->fotografia( $fuori ) );
+		$this->assertSame( $prima_defisso, $this->fotografia( $defisso ), 'Il tolto dall\'albo prima della scadenza non si riapre.' );
+
+		// Alla nuova fine il compito lo conclude di nuovo.
+		$this->fissa_orologi( '2041-10-15 10:00:00' );
+		$this->assertSame( 1, $this->come( 0, static fn () => conformita_core_esegui_compito_scadenza() )['contenuti'] ?? null );
+		clean_post_cache( $id );
+		$this->assertSame( ChiusuraPubblicazione::CONCLUSO, get_post_status( $id ) );
 	}
 
 	/**

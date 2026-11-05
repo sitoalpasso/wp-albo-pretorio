@@ -32,7 +32,7 @@ final class ScadutiRiservati {
 	 *
 	 * @var array<int, string>
 	 */
-	const STATI = array( ChiusuraPubblicazione::PUBBLICATO, ChiusuraPubblicazione::ANNULLATO, ChiusuraPubblicazione::DEFISSO );
+	const STATI = array( ChiusuraPubblicazione::PUBBLICATO, ChiusuraPubblicazione::CONCLUSO, ChiusuraPubblicazione::ANNULLATO, ChiusuraPubblicazione::DEFISSO );
 
 	/**
 	 * L'utente puo' vedere gli scaduti: consulta o pubblica.
