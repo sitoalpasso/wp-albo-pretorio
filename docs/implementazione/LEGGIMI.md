@@ -104,3 +104,7 @@ Schede presenti:
 - [`memoria-dei-dati.md`](memoria-dei-dati.md): dopo un oscuramento la scheda pubblica, il
   conteggio dell'elenco e il nome del file leggono i documenti dalla banca dati e non da una
   memoria rimasta ai dati di prima. Righe di collaudo A-326..A-327.
+- [`pubblicazione-conclusa.md`](pubblicazione-conclusa.md): il compito alla scadenza porta
+  ogni atto finito regolarmente a "Pubblicazione conclusa", senza cambiare niente di quello
+  che vede il pubblico; proroga, storico, consultazione riservata e annullamento lo
+  riconoscono. Righe di collaudo A-349..A-357.
