@@ -108,3 +108,6 @@ Schede presenti:
   ogni atto finito regolarmente a "Pubblicazione conclusa", senza cambiare niente di quello
   che vede il pubblico; proroga, storico, consultazione riservata e annullamento lo
   riconoscono. Righe di collaudo A-349..A-357.
+- [`controllo-del-compito.md`](controllo-del-compito.md): quando il compito orario non gira
+  oltre la soglia scelta dall'amministrazione, un messaggio di posta ai destinatari indicati e
+  un avviso in bacheca a chi pubblica. Righe di collaudo A-358..A-363.
