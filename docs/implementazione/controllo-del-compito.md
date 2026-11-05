@@ -105,6 +105,11 @@ riaccende il cron: dopo il giro successivo l'avviso sparisce.
   cosa fare.
 - Gli indirizzi si controllano uno per uno e un indirizzo non valido rifiuta tutto il
   salvataggio, invece di sparire in silenzio.
+- Dalla rilettura prima di Codex: sotto il lucchetto l'ultimo invio si legge direttamente dalla
+  banca dati. La cache delle opzioni ricordava l'opzione come assente al primo fermo, e due
+  richieste vicine potevano mandare due messaggi. Se la rilettura non riesce non si manda.
+- Il controllo legge prima l'impostazione, che è fra le opzioni caricate a ogni richiesta, e
+  senza impostazione non legge il battito: niente query in più sulle pagine pubbliche.
 
 ## Rotture volute
 
@@ -116,6 +121,9 @@ riaccende il cron: dopo il giro successivo l'avviso sparisce.
 | L'invio fallito aspetta 24 ore | A-360 |
 | Un messaggio a ogni richiesta | A-360 |
 | Senza lucchetto | A-363 |
+| Rilettura sotto il lucchetto dalla cache | A-363 |
+| Rilettura non riuscita trattata come nessun invio | A-363 |
+| Battito letto anche senza impostazione | A-361 |
 | Invio fallito registrato come riuscito | A-360 |
 | Soglia rovinata nella banca dati accettata | A-358 |
 | Indirizzi non controllati | A-358 |

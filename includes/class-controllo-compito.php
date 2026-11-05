@@ -244,6 +244,11 @@ final class ControlloCompito {
 	 * @return bool|null Vero se il messaggio e' partito, falso se l'invio non e' riuscito, nullo se non serviva o non toccava a questa richiesta.
 	 */
 	public static function controlla( \DateTimeImmutable $adesso ): ?bool {
+		// Prima l'impostazione, che e' fra le opzioni caricate a ogni richiesta: senza, il battito non si legge nemmeno.
+		if ( null === self::impostazione() ) {
+			return null;
+		}
+
 		$stato = self::stato( $adesso );
 
 		if ( ! $stato['fermo'] || ! self::tocca( self::invio(), (string) $stato['riferimento'], $adesso ) ) {
@@ -255,10 +260,10 @@ final class ControlloCompito {
 		}
 
 		try {
-			// Riletto sotto il lucchetto: un'altra richiesta puo' averlo appena mandato.
-			wp_cache_delete( self::OPZIONE_INVIO, 'options' );
+			// Riletto sotto il lucchetto, dalla banca dati e non dalla cache: un'altra richiesta puo' averlo appena mandato. Se la lettura non riesce non si manda: riprova la richiesta dopo.
+			$ultimo = self::invio_dalla_banca_dati();
 
-			if ( ! self::tocca( self::invio(), (string) $stato['riferimento'], $adesso ) ) {
+			if ( false === $ultimo || ! self::tocca( $ultimo, (string) $stato['riferimento'], $adesso ) ) {
 				return null;
 			}
 
@@ -286,8 +291,38 @@ final class ControlloCompito {
 	 * @return array{istante: string, riuscito: bool, riferimento: string}|null
 	 */
 	public static function invio(): ?array {
-		$valore = get_option( self::OPZIONE_INVIO, null );
+		return self::valida_invio( get_option( self::OPZIONE_INVIO, null ) );
+	}
 
+	/**
+	 * L'ultimo tentativo di invio letto direttamente dalla banca dati.
+	 *
+	 * La cache delle opzioni puo' ricordare l'opzione come assente anche dopo
+	 * che un'altra richiesta l'ha scritta, e con una cache persistente puo'
+	 * ricordarne un valore vecchio. Sotto il lucchetto serve il valore vero.
+	 *
+	 * @return array{istante: string, riuscito: bool, riferimento: string}|null|false Falso se la lettura non e' riuscita.
+	 */
+	private static function invio_dalla_banca_dati() {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Lettura voluta senza cache, sotto il lucchetto.
+		$grezzo = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s LIMIT 1", self::OPZIONE_INVIO ) );
+
+		if ( '' !== $wpdb->last_error ) {
+			return false;
+		}
+
+		return null === $grezzo ? null : self::valida_invio( maybe_unserialize( $grezzo ) );
+	}
+
+	/**
+	 * Il tentativo di invio se il valore e' ben formato, o nulla.
+	 *
+	 * @param mixed $valore Valore letto.
+	 * @return array{istante: string, riuscito: bool, riferimento: string}|null
+	 */
+	private static function valida_invio( $valore ): ?array {
 		if ( ! is_array( $valore ) || ! isset( $valore['istante'], $valore['riuscito'], $valore['riferimento'] ) || ! is_string( $valore['istante'] ) || ! is_bool( $valore['riuscito'] ) || ! is_string( $valore['riferimento'] ) || null === self::istante( $valore['istante'] ) ) {
 			return null;
 		}

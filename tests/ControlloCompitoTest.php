@@ -333,13 +333,24 @@ class ControlloCompitoTest extends \WP_UnitTestCase {
 	}
 
 	/**
-	 * A-361: senza impostazione nessun messaggio; senza battito il riferimento e' il salvataggio.
+	 * A-361: senza impostazione nessun messaggio, e il battito non si legge; senza battito il riferimento e' il salvataggio.
 	 */
 	public function test_a361_senza_impostazione_e_senza_battito(): void {
 		$this->battito( self::TRE_ORE_PRIMA );
+
+		// Senza impostazione il battito, che non si carica con le altre opzioni, non si legge nemmeno.
+		$letture = 0;
+		$conta   = static function ( $valore ) use ( &$letture ) {
+			++$letture;
+			return $valore;
+		};
+		add_filter( 'pre_option_' . \Conformita_Core_Compito_Scadenza::BATTITO, $conta );
 		$this->richiesta( self::ADESSO );
+		remove_filter( 'pre_option_' . \Conformita_Core_Compito_Scadenza::BATTITO, $conta );
+
 		$this->assertSame( array(), $this->posta, 'Senza impostazione nessun messaggio.' );
 		$this->assertNull( ControlloCompito::invio() );
+		$this->assertSame( 0, $letture, 'Senza impostazione il battito non si legge.' );
 
 		delete_option( \Conformita_Core_Compito_Scadenza::BATTITO );
 		$this->fissa_orologi( self::ADESSO );
@@ -413,6 +424,65 @@ class ControlloCompitoTest extends \WP_UnitTestCase {
 		}
 
 		// Controllo positivo: libero il lucchetto, il messaggio parte.
+		$this->richiesta( self::ADESSO );
+		$this->assertCount( 1, $this->posta );
+	}
+
+	/**
+	 * A-363: l'invio scritto da un'altra richiesta dopo la prima lettura si vede sotto il lucchetto, anche se la cache delle opzioni lo ricorda assente.
+	 */
+	public function test_a363_rilettura_sotto_il_lucchetto(): void {
+		global $wpdb;
+
+		$this->fissa_orologi( '2041-10-17 06:00:00' );
+		$this->imposta();
+		$this->battito( self::TRE_ORE_PRIMA );
+		$this->considera_confermato();
+
+		// La prima richiesta legge: nessun invio, e la cache ricorda l'opzione come assente.
+		$this->assertNull( ControlloCompito::invio(), 'Precondizione: nessun invio.' );
+
+		// Nel frattempo un'altra richiesta manda il messaggio e scrive l'invio, senza passare dalla cache di questa.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Scrittura voluta senza passare dalla cache: e' l'altra richiesta.
+		$wpdb->insert(
+			$wpdb->options,
+			array(
+				'option_name'  => ControlloCompito::OPZIONE_INVIO,
+				'option_value' => maybe_serialize(
+					array(
+						'istante'     => '2041-10-17 07:59:00',
+						'riuscito'    => true,
+						'riferimento' => self::TRE_ORE_PRIMA,
+					)
+				),
+				'autoload'     => 'off',
+			)
+		);
+		$this->assertNull( ControlloCompito::invio(), 'Precondizione: la cache non lo vede ancora.' );
+
+		$this->richiesta( self::ADESSO );
+		$this->assertSame( array(), $this->posta, 'Sotto il lucchetto si legge l\'invio vero: nessun secondo messaggio.' );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Come l'altra richiesta, senza la cache.
+		$wpdb->delete( $wpdb->options, array( 'option_name' => ControlloCompito::OPZIONE_INVIO ) );
+
+		// Se la rilettura sotto il lucchetto non riesce, non si manda: riprova la richiesta dopo.
+		$rompi    = static function ( $sql ) {
+			return false !== strpos( (string) $sql, 'SELECT option_value FROM' ) && false !== strpos( (string) $sql, ControlloCompito::OPZIONE_INVIO ) ? 'SELECT colonna_che_non_esiste FROM tabella_che_non_esiste' : $sql;
+		};
+		$silenzio = $wpdb->suppress_errors( true );
+		add_filter( 'query', $rompi );
+
+		try {
+			$this->richiesta( self::ADESSO );
+		} finally {
+			remove_filter( 'query', $rompi );
+			$wpdb->suppress_errors( $silenzio );
+		}
+
+		$this->assertSame( array(), $this->posta, 'Rilettura non riuscita: nessun messaggio.' );
+
+		// Controllo positivo: con la lettura che riesce e senza quell'invio, lo stesso giro manda il messaggio.
 		$this->richiesta( self::ADESSO );
 		$this->assertCount( 1, $this->posta );
 	}
