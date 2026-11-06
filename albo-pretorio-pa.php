@@ -244,6 +244,8 @@ require_once __DIR__ . '/includes/class-proroga.php';
 require_once __DIR__ . '/includes/class-schermata-proroga.php';
 require_once __DIR__ . '/includes/class-festivi.php';
 require_once __DIR__ . '/includes/class-schermata-festivi.php';
+require_once __DIR__ . '/includes/class-controllo-compito.php';
+require_once __DIR__ . '/includes/class-schermata-controllo-compito.php';
 require_once __DIR__ . '/includes/class-schermata-scaduti.php';
 require_once __DIR__ . '/includes/class-esportazione.php';
 require_once __DIR__ . '/includes/class-schermata-esportazione.php';
@@ -311,6 +313,17 @@ add_action( 'admin_post_' . SchermataProroga::AZIONE, array( SchermataProroga::c
 add_action( 'admin_menu', array( SchermataFestivi::class, 'menu' ) );
 add_action( 'admin_post_' . SchermataFestivi::AZIONE, array( SchermataFestivi::class, 'da_invio' ) );
 add_action( 'admin_notices', array( SchermataFestivi::class, 'avviso' ) );
+
+/*
+ * Il controllo del compito orario (ALBO-19): a ogni richiesta, compresa
+ * quella del cron di sistema, si guarda il battito del compito alla scadenza,
+ * e oltre la soglia parte il messaggio. La schermata sceglie soglia e
+ * destinatari; finche' mancano, un avviso in bacheca lo dice.
+ */
+add_action( 'init', array( ControlloCompito::class, 'da_richiesta' ), 99 );
+add_action( 'admin_notices', array( ControlloCompito::class, 'avviso' ) );
+add_action( 'admin_menu', array( SchermataControlloCompito::class, 'menu' ) );
+add_action( 'admin_post_' . SchermataControlloCompito::AZIONE, array( SchermataControlloCompito::class, 'da_invio' ) );
 add_action( 'admin_menu', array( SchermataDatiProcedimento::class, 'menu' ) );
 add_action( 'admin_menu', array( SchermataScaduti::class, 'menu' ) );
 add_action( 'admin_menu', array( SchermataEsportazione::class, 'menu' ) );

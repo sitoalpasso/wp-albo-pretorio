@@ -1035,7 +1035,10 @@ class EsportazioneTest extends \WP_UnitTestCase {
 		$this->assertSame( $procedimento, $dati['procedimento'] );
 		$this->assertFalse( $dati['fine_passata'] );
 		$this->assertSame( 'application/pdf', $dati['documenti'][0]['tipo_mime'] );
-		$this->assertNotSame( '', $dati['registro'][0]['autore'], 'L\'autore della voce ha il suo nome.' );
+		// La voce della pubblicazione, e non la prima: con l'identificativo dell'atto possono restare voci di prove precedenti, confermate da un'istruzione che chiude la transazione.
+		$pubblicazione = array_values( wp_list_filter( $dati['registro'], array( 'azione' => 'pubblicazione' ) ) );
+		$this->assertCount( 1, $pubblicazione, 'Precondizione: la voce della pubblicazione.' );
+		$this->assertNotSame( '', $pubblicazione[0]['autore'], 'L\'autore della voce ha il suo nome.' );
 		$this->assertMatchesRegularExpression( '#\Adocumenti/2041-0001/albo-2041-0001-dal-01-10-al-[0-9]{2}-[0-9]{2}\.pdf\z#', $dati['documenti'][0]['file'] );
 
 		$meta    = preg_quote( $wpdb->postmeta, '/' );
