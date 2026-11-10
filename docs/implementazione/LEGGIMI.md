@@ -114,4 +114,7 @@ Schede presenti:
 - [`backup-grandi.md`](backup-grandi.md): un backup che non si legge nel tempo di una
   richiesta. Prima la lettura che si ferma con un messaggio (A-347), poi la preparazione che
   calcola le impronte una volta, a blocchi, e le ricorda per il rapporto, l'avvio e i blocchi
-  dell'importazione. Righe di collaudo A-364..A-368.
+  dell'importazione. Righe di collaudo A-364..A-369.
+- [`stati-a-scadenza.md`](stati-a-scadenza.md): il tolto dall'albo e l'annullato dichiarati
+  al componente comune come stati a scadenza, così che passata la fine nessuna strada li
+  mostri, anche sul tipo aperto da un altro componente. Righe di collaudo A-236 e A-370.

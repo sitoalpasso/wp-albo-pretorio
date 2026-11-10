@@ -1,7 +1,7 @@
 {
 	"core": "WordPress/WordPress#6.5",
 	"phpVersion": "8.1",
-	"plugins": [ ".", "https://github.com/sitoalpasso/wp-conformita-core.git#b0a796e5f7a6903b063ed93ce18682565242750b" ],
+	"plugins": [ ".", "https://github.com/sitoalpasso/wp-conformita-core.git#01dc008c0984feeeafc7f1c6983161183d47e58e" ],
 	"config": {
 		"WP_DEBUG": true,
 		"WP_DEBUG_DISPLAY": true,

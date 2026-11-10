@@ -434,7 +434,7 @@ test verde è la sola scorrettezza che rende inutile tutta la tabella.
 | ALBO-02 | fatto | Data di fine **obbligatoria per pubblicare**, cioè calcolabile da inizio più durata applicabile. In bozza non esiste ancora | **norma** nessuna pubblicazione a tempo indeterminato (Garante, provv. marzo 2026). **Prodotto** la data come valore che il sistema scrive al passaggio a pubblicato e che nessuno fornisce a mano |
 | ALBO-03 | fatto | L'atto scaduto smette di essere pubblico tempestivamente | **norma** il risultato, senza dipendere dal traffico del sito (Garante). **Prodotto** i tre strati, cron esterno, filtro e battito: architettura nostra, non un obbligo |
 | ALBO-04 | in corso | Durate per tipo di atto, configurabili, senza default, **ciascuna con l'origine dichiarata**: norma, con i suoi estremi, oppure scelta dell'amministrazione | **norma** l'esistenza di una durata (TUEL art. 124, valido per comuni e province, non universale), e la distinzione fra termine prescritto e periodo scelto dall'amministrazione, che il Garante vuole valutato caso per caso. **Prodotto** la configurabilità per tipo e la forma in cui l'origine è dichiarata, decisa il 2026-09-22. **Da confermare** le durate dei singoli tipi, che dipendono dal regolamento |
-| ALBO-05 | in corso | L'atto defisso esce dalla vista pubblica, per chiunque, senza impostazioni che lo tengano visibile e anche se arriva da un albo precedente | **norma** il risultato (Garante, provvedimenti). **Prodotto** la politica `irraggiungibile` dichiarata al meccanismo comune |
+| ALBO-05 | fatto | L'atto defisso esce dalla vista pubblica, per chiunque, senza impostazioni che lo tengano visibile e anche se arriva da un albo precedente | **norma** il risultato (Garante, provvedimenti). **Prodotto** la politica `irraggiungibile` dichiarata al meccanismo comune |
 | ALBO-06 | fatto | Le pagine dell'atto non vengono indicizzate | **norma** il risultato (Garante, che raccomanda i metatag). **Prodotto** `noindex`, esclusione dalla mappa e politica dichiarata |
 | ALBO-07 | da fare | Referto di pubblicazione congelato | **da confermare**: la prassi non è una fonte. Contenuto e obbligatorietà vanno verificati contro il regolamento, e l'unità è bloccata da quella conferma |
 | ALBO-08 | fatto | Repertorio progressivo annuale, assegnato dal sistema. Unico, progressivo, assegnato una sola volta, mai riutilizzato. Nel primo anno d'uso il numero di partenza lo dichiara l'amministrazione, senza valore predefinito | **prodotto** scelta decisa il 2026-09-23: la prassi della pubblicità legale usa il repertorio, le fonti non lo impongono. Decisi lo stesso giorno la partenza dichiarata e il divieto di correggerla dopo il primo numero. L'assenza assoluta di buchi non è promessa |
@@ -766,7 +766,6 @@ che aspettano una funzione o una decisione:
   si costruisce finché un'amministrazione non dice di usarla;
 - ALBO-12: anche la conservazione dell'originale accanto alla versione oscurata, rinviata il
   2026-10-30;
-- ALBO-05: il limite dichiarato in A-236, che si chiude nel meccanismo comune;
 - ALBO-22 e ALBO-31: la parte del referto (ALBO-07);
 - ALBO-34, ALBO-35 e ALBO-36: costruiti e provati dalle righe `A-` del catalogo, senza righe
   proprie con l'identificativo del requisito.

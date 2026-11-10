@@ -417,10 +417,12 @@ final class TipoAtto {
 	}
 
 	/**
-	 * Dichiara al meccanismo comune lo stato concluso e l'azione alla scadenza (ALBO-03).
+	 * Dichiara al meccanismo comune lo stato concluso, gli stati a scadenza e l'azione alla scadenza (ALBO-03, ALBO-05).
 	 *
 	 * Lo stato concluso apre i documenti a chi ha il solo permesso di
-	 * consultare gli scaduti. L'azione porta a concluso, ogni ora, gli atti
+	 * consultare gli scaduti. Il tolto dall'albo e l'annullato, passata la
+	 * fine, valgono come pubblicati scaduti per il filtro, senza aprire i
+	 * documenti a chi consulta. L'azione porta a concluso, ogni ora, gli atti
 	 * pubblicati con la fine passata. Una seconda dichiarazione nella stessa
 	 * richiesta, dopo un tentativo rimasto a meta', trova le prime gia' fatte.
 	 *
@@ -431,6 +433,14 @@ final class TipoAtto {
 
 		if ( is_wp_error( $conclusi ) && 'conformita_core_conclusi_duplicato' !== $conclusi->get_error_code() ) {
 			return $conclusi;
+		}
+
+		// Il tolto dall'albo e l'annullato: passata la fine, il filtro comune li tratta come pubblicati scaduti su ogni strada, ma i
+		// documenti restano chiusi a chi ha il solo permesso di consultare gli scaduti, come vuole la rimozione anticipata.
+		$a_scadenza = conformita_core_dichiara_stati_a_scadenza( TIPO, array( ChiusuraPubblicazione::DEFISSO, ChiusuraPubblicazione::ANNULLATO ) );
+
+		if ( is_wp_error( $a_scadenza ) && 'conformita_core_a_scadenza_duplicato' !== $a_scadenza->get_error_code() ) {
+			return $a_scadenza;
 		}
 
 		$azione = conformita_core_registra_azione_alla_scadenza( SEZIONE, array( ChiusuraPubblicazione::PUBBLICATO ), array( Passaggi::class, 'concludi_alla_scadenza' ) );

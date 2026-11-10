@@ -110,11 +110,10 @@ produrre un rifiuto rumoroso, mai un permesso silenzioso.
   all'interfaccia per programmi.
 - Un atto tolto dall'albo prima della scadenza è irraggiungibile dall'istante dopo, per la
   data di fine riportata al giorno prima e non per lo stato: riscritto lo stato a pubblicato
-  nella banca dati, resta irraggiungibile (A-236). Limite noto, comune all'annullato
-  scaduto: se un altro componente apre il tipo atto, per uno stato non pubblico WordPress
-  risponde "non hai il permesso" invece di "non trovato" su alcune strade dell'interfaccia
-  per programmi, e all'amministratore ne consegna documenti e commenti. Va chiuso nel
-  meccanismo comune (scheda `implementazione/defissione-anticipata.md`).
+  nella banca dati, resta irraggiungibile (A-236). Il tolto e l'annullato sono dichiarati
+  stati a scadenza al componente comune: passata la fine, anche se un altro componente apre
+  il tipo atto, ogni strada risponde "non trovato" e niente esce, nemmeno all'amministratore
+  (A-236, A-370; scheda `implementazione/stati-a-scadenza.md`).
 - L'effetto della rimozione sul periodo si dichiara una volta sola: l'albo non scrive mai
   una seconda voce `effetto_rimozione` per lo stesso atto (vincolo sulla chiave, e conteggio
   dopo la scrittura dentro la transazione). Limite noto: un altro componente che scrive nel

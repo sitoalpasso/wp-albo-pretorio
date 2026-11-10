@@ -203,9 +203,10 @@ Il piano ha retto. Le differenze e le cose imparate:
   programmi (dice che l'atto esiste, senza mostrarne niente), e all'amministratore consegna
   da quell'interfaccia documenti e commenti dell'atto. Con il tipo chiuso, com'è
   nell'albo, il caso non si presenta. Riguarda già l'annullato, quindi non nasce qui: va
-  chiuso nel meccanismo comune, facendo valere la data di fine per ogni stato del tipo. A-236
-  prova per intero il caso dello stato riscritto a pubblicato, e per lo stato defisso solo
-  che niente si consegna al visitatore e a chi consulta gli scaduti.
+  chiuso nel meccanismo comune, facendo valere la data di fine per ogni stato del tipo.
+  **Chiuso dopo**, con la scheda `stati-a-scadenza.md`: l'albo dichiara il tolto e
+  l'annullato stati a scadenza (interfaccia `1.18.0`), e A-236 prova per intero anche lo
+  stato defisso, amministratore e tracce compresi. L'annullato scaduto è A-370.
 
 Primo giro di revisione indipendente, due rilievi accolti:
 

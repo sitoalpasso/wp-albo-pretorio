@@ -720,14 +720,13 @@ class ScadutiInvisibiliTest extends \WP_UnitTestCase {
 	 * traccia. Il secondo atto, in corso, si vede su ogni strada nello stesso
 	 * istante.
 	 *
-	 * Con lo stato "tolto dall'albo" la prova guarda solo cio' che si consegna,
-	 * e solo a chi non gestisce gli atti. Il meccanismo comune toglie di mezzo
-	 * lo scaduto soltanto se lo stato e' pubblicato: per uno stato non pubblico,
-	 * sul tipo aperto da altri, WordPress risponde al visitatore "non hai il
-	 * permesso" e non "non trovato" su alcune strade dell'interfaccia per
-	 * programmi, e all'amministratore consegna documenti e commenti dell'atto.
-	 * Vale gia' per l'annullato scaduto. E' un limite dichiarato nella scheda
-	 * della defissione, da chiudere nel meccanismo comune.
+	 * Con lo stato "tolto dall'albo" vale lo stesso, anche per l'amministratore
+	 * e anche nelle tracce: l'albo dichiara il tolto stato a scadenza al
+	 * componente comune (interfaccia 1.18.0), che passata la fine lo tratta
+	 * come un pubblicato scaduto. Prima, sul tipo aperto da altri, WordPress
+	 * rispondeva al visitatore "non hai il permesso" e non "non trovato" su
+	 * alcune strade dell'interfaccia per programmi, e all'amministratore
+	 * consegnava documenti e commenti dell'atto. L'annullato scaduto e' A-370.
 	 */
 	public function test_a236_defisso_irraggiungibile_anche_riscritto(): void {
 		$primo   = $this->pubblicato_il( '2041-10-01 09:30:00', 'Graduatoria di prova' );
@@ -767,18 +766,74 @@ class ScadutiInvisibiliTest extends \WP_UnitTestCase {
 				'amministratore' => $this->amministratore,
 				'consultatore'   => $this->consultatore,
 			) as $chi => $utente ) {
-				if ( 'riscritto pubblicato' !== $caso && 'amministratore' === $chi ) {
-					continue;
-				}
-
 				$strade = $this->strade( $utente, array( $primo, $secondo ) );
 				$this->assertSame( $this->ovunque( array( $secondo ) ), $strade['visti'], $caso . ', ' . $chi . ': il secondo atto si vede su ogni strada, il primo su nessuna.' );
-
-				if ( 'riscritto pubblicato' === $caso ) {
-					$this->assertSame( $this->ovunque( array( $secondo ) ), $strade['tracce'], $caso . ', ' . $chi . ': del primo atto non esce niente da nessuna strada.' );
-				}
+				$this->assertSame( $this->ovunque( array( $secondo ) ), $strade['tracce'], $caso . ', ' . $chi . ': del primo atto non esce niente da nessuna strada.' );
 			}
 		}
+	}
+
+	/**
+	 * A-370: un atto annullato, passata la sua fine, e' irraggiungibile da ogni strada per chiunque.
+	 *
+	 * Il primo atto e' pubblicato il 1 ottobre 2041 e annullato il 10: resta
+	 * nell'albo con il segno dell'annullamento fino alla sua fine. Il 17
+	 * ottobre alle 10:00 la fine e' passata: per chi visita, per chi consulta
+	 * gli scaduti e per l'amministratore nessuna strada lo mostra e nessuna ne
+	 * lascia uscire traccia, documenti e commenti compresi, anche sul tipo
+	 * aperto da un altro componente. E' lo stato dichiarato a scadenza al
+	 * componente comune (interfaccia 1.18.0). Controlli positivi: il secondo
+	 * atto, in corso, si vede su ogni strada nello stesso istante; il giorno
+	 * dell'annullamento il primo atto si vede ancora sulla pagina pubblica,
+	 * quindi a toglierlo e' la data e non lo stato.
+	 */
+	public function test_a370_annullato_scaduto_irraggiungibile(): void {
+		$primo   = $this->pubblicato_il( '2041-10-01 09:30:00', 'Graduatoria di prova' );
+		$secondo = $this->pubblicato_il( '2041-10-05 10:00:00', 'Avviso di prova' );
+
+		$this->fissa_orologi( '2041-10-10 10:00:00' );
+
+		$esito = $this->come(
+			$this->pubblicatore,
+			static function () use ( $primo ) {
+				return albo_pretorio_annulla( $primo, 'Atto pubblicato per errore.' );
+			}
+		);
+
+		$this->assertNotWPError( $esito );
+		$this->assertSame( \AlboPretorioPa\ChiusuraPubblicazione::ANNULLATO, get_post_status( $primo ), 'Precondizione: l\'atto e\' annullato.' );
+		$this->assertTrue( \AlboPretorioPa\PaginaPubblica::in_pubblicazione( $primo ), 'Controllo positivo: prima della fine l\'annullato e\' ancora in pubblicazione, con il suo segno.' );
+		$this->assertContains( $primo, $this->nell_elenco_dell_albo(), 'Controllo positivo: prima della fine l\'elenco dell\'albo lo trova, attraverso il filtro comune.' );
+
+		$this->fissa_orologi( '2041-10-17 10:00:00' );
+		$this->assertLessThan( '2041-10-17', conformita_core_fine_pubblicazione( $primo ), 'Precondizione: la fine del primo atto e\' passata.' );
+
+		$this->assertFalse( \AlboPretorioPa\PaginaPubblica::in_pubblicazione( $primo ), 'Passata la fine, l\'annullato non e\' piu\' in pubblicazione.' );
+		$this->assertNotContains( $primo, $this->nell_elenco_dell_albo(), 'Passata la fine, l\'elenco dell\'albo non lo trova.' );
+		$this->assertContains( $secondo, $this->nell_elenco_dell_albo(), 'Controllo positivo: l\'elenco dell\'albo trova il secondo atto.' );
+
+		foreach ( array(
+			'visitatore'     => 0,
+			'consultatore'   => $this->consultatore,
+			'amministratore' => $this->amministratore,
+		) as $chi => $utente ) {
+			$strade = $this->strade( $utente, array( $primo, $secondo ) );
+			$this->assertSame( $this->ovunque( array( $secondo ) ), $strade['visti'], $chi . ': il secondo atto si vede su ogni strada, l\'annullato scaduto su nessuna.' );
+			$this->assertSame( $this->ovunque( array( $secondo ) ), $strade['tracce'], $chi . ': dell\'annullato scaduto non esce niente da nessuna strada.' );
+		}
+	}
+
+	/**
+	 * Gli atti che l'elenco della pagina pubblica dell'albo trova adesso, senza filtri di ricerca.
+	 *
+	 * @return array<int, int>
+	 */
+	private function nell_elenco_dell_albo(): array {
+		$trovati = \AlboPretorioPa\VistaPubblica::trovati( \AlboPretorioPa\VistaPubblica::ricerca( array() ), \AlboPretorioPa\Passaggi::ora() );
+
+		$this->assertIsArray( $trovati, is_wp_error( $trovati ) ? $trovati->get_error_message() : '' );
+
+		return array_map( 'intval', $trovati['atti'] );
 	}
 
 	/**
@@ -1177,6 +1232,8 @@ class ScadutiInvisibiliTest extends \WP_UnitTestCase {
 				'includes/class-storico.php: impostazione_storico',
 				'includes/class-storico.php: scadenza',
 				'includes/class-storico.php: has_archive',
+				// Il codice d'errore del meccanismo comune per la dichiarazione degli stati a scadenza gia' fatta (ALBO-05).
+				'includes/class-tipo-atto.php: conformita_core_a_scadenza_duplicato',
 				// L'azione registrata sul compito alla scadenza del meccanismo comune (ALBO-03).
 				'includes/class-tipo-atto.php: concludi_alla_scadenza',
 				'includes/class-tipo-atto.php: has_archive',

@@ -123,10 +123,11 @@ consultare gli scaduti ne apre il documento.
   "non trovato". Succedeva anche con il tipo chiuso, che è il caso normale. Si è corretto nel
   componente comune (righe C-330..C-331, interfaccia `1.17.0`), che tratta lo stato concluso
   dichiarato come un pubblicato scaduto. L'albo ora chiede la `1.17.0`.
-- **Lo stesso limite resta per "tolto dall'albo" e "annullato"**, che non sono dichiarati
-  conclusi: è quello già scritto in A-236 e nella scheda della defissione. Non si sono
-  dichiarati conclusi perché aprirebbero i documenti a chi ha il solo permesso di consultare,
-  che è proprio quello che la defissione anticipata deve evitare.
+- **Lo stesso limite restava per "tolto dall'albo" e "annullato"**, che non sono dichiarati
+  conclusi: non si sono dichiarati conclusi perché aprirebbero i documenti a chi ha il solo
+  permesso di consultare, che è proprio quello che la defissione anticipata deve evitare. Si
+  è chiuso dopo con gli stati a scadenza del componente comune (`1.18.0`, scheda
+  `stati-a-scadenza.md`), che non aprono i documenti.
 - **La proroga** riapre il concluso leggendo lo stato dalla fotografia dell'atto, dentro la
   stessa transazione, e non da un dato in più nel risultato dell'anteprima: un campo in più
   rompeva A-138.
