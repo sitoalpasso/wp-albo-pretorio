@@ -349,7 +349,9 @@ final class Importazione {
 	/**
 	 * L'impronta del file del backup, che lo riconosce fra un blocco e l'altro.
 	 *
-	 * Letto a pezzi: con una scadenza, se il tempo finisce prima la risposta
+	 * Con la preparazione pronta e il file ancora quello, e' l'impronta
+	 * calcolata una volta dalla preparazione. Altrimenti si calcola qui,
+	 * letta a pezzi: con una scadenza, se il tempo finisce prima la risposta
 	 * e' l'errore del tempo, non un'impronta mancata.
 	 *
 	 * @param string     $percorso Backup.
@@ -357,7 +359,9 @@ final class Importazione {
 	 * @return string|\WP_Error|null
 	 */
 	public static function impronta_backup( string $percorso, ?float $scadenza = null ) {
-		return LettoreBackup::impronta_file( $percorso, $scadenza );
+		$preparate = PreparazioneBackup::preparate( $percorso );
+
+		return null === $preparate ? LettoreBackup::impronta_file( $percorso, $scadenza ) : $preparate['impronta'];
 	}
 
 	/**
@@ -588,7 +592,7 @@ final class Importazione {
 			return new \WP_Error( 'albo_importazione_backup_cambiato', __( 'L\'importazione si e\' fermata: il file del backup non c\'e\' piu\' o e\' cambiato dall\'avvio. Gli atti gia\' importati restano; si interrompe e si riparte dal rapporto.', 'albo-pretorio-pa' ) );
 		}
 
-		$letto = LettoreBackup::leggi( (string) $stato['percorso'], $lettura );
+		$letto = LettoreBackup::leggi( (string) $stato['percorso'], $lettura, PreparazioneBackup::preparate( (string) $stato['percorso'] ) );
 
 		if ( is_wp_error( $letto ) ) {
 			return $letto;
@@ -662,6 +666,11 @@ final class Importazione {
 			// Dopo ogni atto: un blocco interrotto riprende da qui, non da capo.
 			if ( ! update_option( self::OPZIONE, $stato, false ) ) {
 				return self::errore_stato_non_salvato();
+			}
+
+			// Finita l'importazione, le impronte preparate non servono piu': i nomi dei file possono dire di persone.
+			if ( 'finita' === $stato['stato'] ) {
+				PreparazioneBackup::cancella_di( (string) $stato['percorso'] );
 			}
 
 			// Uno stato incerto non si supera da soli: chi importa guarda prima l'atto.
@@ -802,6 +811,9 @@ final class Importazione {
 				return new \WP_Error( 'albo_importazione_stato_non_salvato', __( 'L\'importazione non si e\' interrotta: la banca dati non ha salvato l\'interruzione, e risulta ancora in corso. Si riprova.', 'albo-pretorio-pa' ) );
 			}
 
+			// Interrotta l'importazione, le impronte preparate non servono piu'.
+			PreparazioneBackup::cancella_di( (string) $stato['percorso'] );
+
 			return $stato;
 		} finally {
 			self::lascia_turno();
@@ -816,7 +828,7 @@ final class Importazione {
 	 * @return array<string, mixed>|\WP_Error
 	 */
 	public static function rapporto( string $percorso, ?float $scadenza = null ) {
-		$letto = LettoreBackup::leggi( $percorso, $scadenza );
+		$letto = LettoreBackup::leggi( $percorso, $scadenza, PreparazioneBackup::preparate( $percorso ) );
 
 		if ( is_wp_error( $letto ) ) {
 			return $letto;

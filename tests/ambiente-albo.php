@@ -89,6 +89,7 @@ trait AmbienteAlbo {
 		delete_option( \AlboPretorioPa\Storico::OPZIONE );
 		delete_option( \AlboPretorioPa\ControlloCompito::OPZIONE );
 		delete_option( \AlboPretorioPa\ControlloCompito::OPZIONE_INVIO );
+		\AlboPretorioPa\PreparazioneBackup::cancella();
 	}
 
 	/**

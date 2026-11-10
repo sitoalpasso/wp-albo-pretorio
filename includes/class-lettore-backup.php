@@ -151,17 +151,23 @@ final class LettoreBackup {
 	 * quanto ha letto e che cosa fare. Niente si scrive in nessun caso: la
 	 * lettura non scrive.
 	 *
-	 * @param string     $percorso Percorso del file sul server.
-	 * @param float|null $scadenza Istante, in secondi, oltre il quale la lettura si ferma; nullo senza limite.
+	 * **Le impronte preparate.** Per un archivio grande le impronte dei file si
+	 * calcolano una volta, a blocchi, e si salvano (`PreparazioneBackup`). Chi
+	 * le passa qui le ha gia' legate a questo file: la lettura non ricalcola
+	 * niente e legge solo il file SQL.
+	 *
+	 * @param string                    $percorso  Percorso del file sul server.
+	 * @param float|null                $scadenza  Istante, in secondi, oltre il quale la lettura si ferma; nullo senza limite.
+	 * @param array<string, mixed>|null $preparate Impronte gia' calcolate per questo archivio: `file` e `sql`, come le restituisce `scorri_voci()`.
 	 * @return array{tabelle: array<string, array<int, array<string, string|null>>>, colonne: array<string, array<int, string>>, opzioni: array<string, string|null>, prefisso: string, ignorate: array<int, string>, file: array<string, array{impronta: string, byte: int}>, sql: string, archivio: bool}|\WP_Error
 	 */
-	public static function leggi( string $percorso, ?float $scadenza = null ) {
+	public static function leggi( string $percorso, ?float $scadenza = null, ?array $preparate = null ) {
 		self::$scadenza    = $scadenza;
 		self::$fuori_tempo = false;
 		self::$da_archivio = false;
 
 		try {
-			return self::leggi_entro( $percorso );
+			return self::leggi_entro( $percorso, $preparate );
 		} finally {
 			self::$scadenza    = null;
 			self::$fuori_tempo = false;
@@ -172,10 +178,11 @@ final class LettoreBackup {
 	/**
 	 * La lettura, con la scadenza gia' fissata.
 	 *
-	 * @param string $percorso Percorso del file sul server.
+	 * @param string                    $percorso  Percorso del file sul server.
+	 * @param array<string, mixed>|null $preparate Impronte gia' calcolate, o nulla.
 	 * @return array<string, mixed>|\WP_Error
 	 */
-	private static function leggi_entro( string $percorso ) {
+	private static function leggi_entro( string $percorso, ?array $preparate ) {
 		if ( ! is_file( $percorso ) || ! is_readable( $percorso ) ) {
 			return self::errore( __( 'il file non si trova o non si puo\' leggere.', 'albo-pretorio-pa' ) );
 		}
@@ -185,7 +192,7 @@ final class LettoreBackup {
 		if ( "PK\x03\x04" === $testa ) {
 			self::$da_archivio = true;
 
-			return self::leggi_archivio( $percorso );
+			return self::leggi_archivio( $percorso, $preparate );
 		}
 
 		if ( filesize( $percorso ) > self::SQL_MASSIMO ) {
@@ -217,108 +224,45 @@ final class LettoreBackup {
 	 *
 	 * Niente si estrae sul disco: ogni file si legge come flusso e se ne
 	 * calcola l'impronta SHA-256, la stessa formula del plugin di provenienza.
+	 * Con le impronte preparate il conto non si rifa'.
 	 *
-	 * @param string $percorso Archivio.
+	 * @param string                    $percorso  Archivio.
+	 * @param array<string, mixed>|null $preparate Impronte gia' calcolate, o nulla.
 	 * @return array<string, mixed>|\WP_Error
 	 */
-	private static function leggi_archivio( string $percorso ) {
-		if ( ! class_exists( '\ZipArchive' ) ) {
-			return self::errore( __( 'il server non ha l\'estensione di PHP che legge gli archivi zip.', 'albo-pretorio-pa' ) );
+	private static function leggi_archivio( string $percorso, ?array $preparate ) {
+		$archivio = self::apri( $percorso );
+
+		if ( is_wp_error( $archivio ) ) {
+			return $archivio;
 		}
 
-		$archivio = new \ZipArchive();
+		if ( null === $preparate ) {
+			$scorse = self::scorri_voci( $archivio, 0, array(), array() );
 
-		if ( true !== $archivio->open( $percorso, \ZipArchive::RDONLY ) ) {
-			return self::errore( __( 'l\'archivio zip non si apre: e\' danneggiato o non e\' un archivio.', 'albo-pretorio-pa' ) );
+			if ( is_wp_error( $scorse ) ) {
+				$archivio->close();
+
+				return $scorse;
+			}
+
+			if ( ! $scorse['finito'] ) {
+				$quanti = $archivio->count();
+				$archivio->close();
+
+				return self::errore_tempo( $scorse['posizione'], $quanti );
+			}
+
+			$preparate = $scorse;
 		}
 
-		$sql   = array();
-		$file  = array();
-		$visti = array();
+		$sql  = $preparate['sql'];
+		$file = array();
 
-		$quanti = $archivio->count();
-
-		if ( $quanti > self::FILE_MASSIMI ) {
-			$archivio->close();
-
-			return self::errore( __( 'l\'archivio contiene troppi file per essere letto qui.', 'albo-pretorio-pa' ) );
-		}
-
-		for ( $indice = 0; $indice < $quanti; $indice++ ) {
-			if ( self::tempo_finito() ) {
-				$archivio->close();
-
-				return self::errore_tempo( $indice, $quanti );
-			}
-
-			$voce = $archivio->statIndex( $indice );
-
-			if ( false === $voce || str_ends_with( (string) $voce['name'], '/' ) ) {
-				continue;
-			}
-
-			$nome = (string) $voce['name'];
-
-			// I file si aprono per nome. Il plugin di provenienza aggiunge due volte lo stesso file quando due allegati lo citano:
-			// due voci con la stessa impronta, letta per posizione, sono lo stesso file e se ne tiene una. Diverse, l'impronta sarebbe di una sola.
-			if ( isset( $visti[ $nome ] ) ) {
-				$prima   = self::impronta_indice( $archivio, $visti[ $nome ] );
-				$seconda = self::impronta_indice( $archivio, $indice );
-
-				if ( self::$fuori_tempo ) {
-					$archivio->close();
-
-					return self::errore_tempo( $indice, $quanti );
-				}
-
-				if ( null !== $prima && $prima === $seconda ) {
-					continue;
-				}
-
-				$archivio->close();
-
-				return self::errore(
-					sprintf(
-						/* translators: %s: nome del file nell'archivio. */
-						__( 'nell\'archivio ci sono due file con lo stesso nome (%s).', 'albo-pretorio-pa' ),
-						$nome
-					)
-				);
-			}
-
-			$visti[ $nome ] = $indice;
-
-			if ( false === strpos( $nome, '/' ) && 1 === preg_match( '/\.sql\z/i', $nome ) ) {
-				$sql[] = array(
-					'nome' => $nome,
-					'byte' => (int) $voce['size'],
-				);
-				continue;
-			}
-
-			$impronta = self::impronta( $archivio, $nome );
-
-			if ( self::$fuori_tempo ) {
-				$archivio->close();
-
-				return self::errore_tempo( $indice, $quanti );
-			}
-
-			if ( null === $impronta ) {
-				$archivio->close();
-
-				return self::errore(
-					sprintf(
-						/* translators: %s: nome del file nell'archivio. */
-						__( 'il file %s dell\'archivio non si legge.', 'albo-pretorio-pa' ),
-						$nome
-					)
-				);
-			}
-
-			$file[ $nome ] = array(
-				'impronta' => $impronta,
-				'byte'     => (int) $voce['size'],
+		foreach ( $preparate['file'] as $nome => $voce ) {
+			$file[ (string) $nome ] = array(
+				'impronta' => (string) $voce['impronta'],
+				'byte'     => (int) $voce['byte'],
 			);
 		}
 
@@ -359,6 +303,246 @@ final class LettoreBackup {
 		$letto['zip']  = true;
 
 		return $letto;
+	}
+
+	/**
+	 * Apre l'archivio in sola lettura, con i controlli comuni.
+	 *
+	 * @param string $percorso Archivio.
+	 * @return \ZipArchive|\WP_Error
+	 */
+	private static function apri( string $percorso ) {
+		if ( ! class_exists( '\ZipArchive' ) ) {
+			return self::errore( __( 'il server non ha l\'estensione di PHP che legge gli archivi zip.', 'albo-pretorio-pa' ) );
+		}
+
+		$archivio = new \ZipArchive();
+
+		if ( true !== $archivio->open( $percorso, \ZipArchive::RDONLY ) ) {
+			return self::errore( __( 'l\'archivio zip non si apre: e\' danneggiato o non e\' un archivio.', 'albo-pretorio-pa' ) );
+		}
+
+		if ( $archivio->count() > self::FILE_MASSIMI ) {
+			$archivio->close();
+
+			return self::errore( __( 'l\'archivio contiene troppi file per essere letto qui.', 'albo-pretorio-pa' ) );
+		}
+
+		return $archivio;
+	}
+
+	/**
+	 * Scorre le voci dell'archivio da una posizione: il file SQL alla radice si
+	 * annota, di ogni altro file si calcola l'impronta.
+	 *
+	 * Si ferma alla fine dell'archivio o quando il tempo e' finito, e dice dove
+	 * e' arrivata: una voce lasciata a meta' non conta, e si rifa' da capo; il
+	 * suo nome torna in `a_meta`, che e' nullo se il tempo e' finito fra una
+	 * voce e l'altra.
+	 * Ogni voce porta la sua posizione, che serve a riconoscere i nomi doppi
+	 * anche quando le voci prima sono state lette in un'altra richiesta.
+	 *
+	 * @param \ZipArchive                                                    $archivio Archivio aperto.
+	 * @param int                                                            $da       Prima posizione da leggere.
+	 * @param array<string, array{impronta: string, byte: int, indice: int}> $file     File gia' letti.
+	 * @param array<int, array{nome: string, byte: int, indice: int}>        $sql      File SQL alla radice gia' trovati.
+	 * @param int|null                                                       $massimo  Voci al piu', per le prove della preparazione a blocchi; nullo senza limite.
+	 * @return array{posizione: int, finito: bool, file: array<string, array{impronta: string, byte: int, indice: int}>, sql: array<int, array{nome: string, byte: int, indice: int}>, a_meta: string|null}|\WP_Error
+	 */
+	private static function scorri_voci( \ZipArchive $archivio, int $da, array $file, array $sql, ?int $massimo = null ) {
+		$visti = array();
+
+		foreach ( $file as $nome => $voce ) {
+			$visti[ (string) $nome ] = (int) $voce['indice'];
+		}
+
+		foreach ( $sql as $voce ) {
+			$visti[ (string) $voce['nome'] ] = (int) $voce['indice'];
+		}
+
+		$quanti = $archivio->count();
+		$fatte  = 0;
+
+		for ( $indice = $da; $indice < $quanti; $indice++ ) {
+			// La prima voce del blocco si prova sempre, anche a tempo gia' finito: cosi' un blocco o avanza o dice quale voce non sta nel tempo.
+			if ( ( $fatte > 0 && self::tempo_finito() ) || ( null !== $massimo && $fatte >= $massimo ) ) {
+				return array(
+					'posizione' => $indice,
+					'finito'    => false,
+					'file'      => $file,
+					'sql'       => $sql,
+					'a_meta'    => null,
+				);
+			}
+
+			++$fatte;
+			$voce = $archivio->statIndex( $indice );
+
+			if ( false === $voce || str_ends_with( (string) $voce['name'], '/' ) ) {
+				continue;
+			}
+
+			$nome = (string) $voce['name'];
+
+			// I file si aprono per nome. Il plugin di provenienza aggiunge due volte lo stesso file quando due allegati lo citano:
+			// due voci con la stessa impronta, letta per posizione, sono lo stesso file e se ne tiene una. Diverse, l'impronta sarebbe di una sola.
+			if ( isset( $visti[ $nome ] ) ) {
+				$prima   = self::impronta_indice( $archivio, $visti[ $nome ] );
+				$seconda = self::impronta_indice( $archivio, $indice );
+
+				if ( self::$fuori_tempo ) {
+					return array(
+						'posizione' => $indice,
+						'finito'    => false,
+						'file'      => $file,
+						'sql'       => $sql,
+						'a_meta'    => $nome,
+					);
+				}
+
+				if ( null !== $prima && $prima === $seconda ) {
+					continue;
+				}
+
+				return self::errore(
+					sprintf(
+						/* translators: %s: nome del file nell'archivio. */
+						__( 'nell\'archivio ci sono due file con lo stesso nome (%s).', 'albo-pretorio-pa' ),
+						$nome
+					)
+				);
+			}
+
+			if ( false === strpos( $nome, '/' ) && 1 === preg_match( '/\.sql\z/i', $nome ) ) {
+				$visti[ $nome ] = $indice;
+				$sql[]          = array(
+					'nome'   => $nome,
+					'byte'   => (int) $voce['size'],
+					'indice' => $indice,
+				);
+				continue;
+			}
+
+			$impronta = self::impronta( $archivio, $nome );
+
+			if ( self::$fuori_tempo ) {
+				return array(
+					'posizione' => $indice,
+					'finito'    => false,
+					'file'      => $file,
+					'sql'       => $sql,
+					'a_meta'    => $nome,
+				);
+			}
+
+			if ( null === $impronta ) {
+				return self::errore(
+					sprintf(
+						/* translators: %s: nome del file nell'archivio. */
+						__( 'il file %s dell\'archivio non si legge.', 'albo-pretorio-pa' ),
+						$nome
+					)
+				);
+			}
+
+			$visti[ $nome ] = $indice;
+			$file[ $nome ]  = array(
+				'impronta' => $impronta,
+				'byte'     => (int) $voce['size'],
+				'indice'   => $indice,
+			);
+		}
+
+		return array(
+			'posizione' => $quanti,
+			'finito'    => true,
+			'file'      => $file,
+			'sql'       => $sql,
+			'a_meta'    => null,
+		);
+	}
+
+	/**
+	 * Un blocco della preparazione: le voci dell'archivio da una posizione, entro una scadenza.
+	 *
+	 * @param string                                                         $percorso Archivio.
+	 * @param int                                                            $da       Prima posizione da leggere.
+	 * @param array<string, array{impronta: string, byte: int, indice: int}> $file     File gia' letti.
+	 * @param array<int, array{nome: string, byte: int, indice: int}>        $sql      File SQL gia' trovati.
+	 * @param float|null                                                     $scadenza Istante oltre il quale ci si ferma; nullo senza limite.
+	 * @param int|null                                                       $massimo  Voci al piu'; nullo senza limite.
+	 * @return array{posizione: int, finito: bool, file: array<string, array{impronta: string, byte: int, indice: int}>, sql: array<int, array{nome: string, byte: int, indice: int}>, voci: int}|\WP_Error
+	 */
+	public static function prepara_voci( string $percorso, int $da, array $file, array $sql, ?float $scadenza, ?int $massimo = null ) {
+		self::$scadenza    = $scadenza;
+		self::$fuori_tempo = false;
+
+		try {
+			$archivio = self::apri( $percorso );
+
+			if ( is_wp_error( $archivio ) ) {
+				return $archivio;
+			}
+
+			$scorse = self::scorri_voci( $archivio, $da, $file, $sql, $massimo );
+
+			if ( ! is_wp_error( $scorse ) ) {
+				$scorse['voci'] = $archivio->count();
+			}
+
+			$archivio->close();
+
+			return $scorse;
+		} finally {
+			self::$scadenza    = null;
+			self::$fuori_tempo = false;
+		}
+	}
+
+	/**
+	 * Il legame fra le impronte salvate e il file: dimensione, data di modifica
+	 * e indice dell'archivio, con nome, dimensioni e controllo interno (CRC) di
+	 * ogni voce. Si legge senza decomprimere niente.
+	 *
+	 * Non vede un file riscritto con la stessa dimensione, la stessa data e gli
+	 * stessi controlli interni: puo' farlo solo chi scrive nella cartella dei
+	 * backup sul server. E' la scelta dichiarata nella scheda dei backup grandi.
+	 *
+	 * @param string $percorso Archivio.
+	 * @return string|null Impronta del legame; nullo se il file non e' un archivio che si apre.
+	 */
+	public static function legame( string $percorso ): ?string {
+		clearstatcache( true, $percorso );
+
+		if ( ! is_file( $percorso ) || ! is_readable( $percorso ) || ! class_exists( '\ZipArchive' ) ) {
+			return null;
+		}
+
+		$archivio = new \ZipArchive();
+
+		if ( true !== $archivio->open( $percorso, \ZipArchive::RDONLY ) ) {
+			return null;
+		}
+
+		$contesto = hash_init( 'sha256' );
+		hash_update( $contesto, (string) filesize( $percorso ) . "\n" . (string) filemtime( $percorso ) . "\n" . (string) $archivio->count() . "\n" );
+		$quanti = $archivio->count();
+
+		for ( $indice = 0; $indice < $quanti; $indice++ ) {
+			$voce = $archivio->statIndex( $indice );
+
+			if ( false === $voce ) {
+				$archivio->close();
+
+				return null;
+			}
+
+			hash_update( $contesto, wp_json_encode( array( $voce['name'], $voce['size'], $voce['comp_size'], $voce['crc'], $voce['mtime'], $voce['comp_method'] ) ) . "\n" );
+		}
+
+		$archivio->close();
+
+		return hash_final( $contesto );
 	}
 
 	/**
@@ -1440,6 +1624,94 @@ final class LettoreBackup {
 		}
 
 		return hash_final( $contesto );
+	}
+
+	/**
+	 * L'impronta SHA-256 di un file intero calcolata in piu' richieste: un
+	 * blocco riprende dal byte e dal conto a cui era arrivato il blocco prima.
+	 *
+	 * Il conto a meta' si conserva come testo (il contesto del calcolo,
+	 * serializzato e codificato in base64), perche' contiene byte qualsiasi.
+	 *
+	 * @param string      $percorso File.
+	 * @param int         $da       Byte da cui riprendere.
+	 * @param string|null $conto    Il conto a meta', come restituito dal blocco prima; nullo per cominciare.
+	 * @param float|null  $scadenza Istante oltre il quale ci si ferma; nullo senza limite.
+	 * @param int|null    $massimo  Byte al piu' in questo blocco, per le prove; nullo senza limite.
+	 * @return array{posizione: int, conto: string|null, finito: bool, impronta: string|null}|null Nullo se il file non si legge o il conto non vale.
+	 */
+	public static function impronta_a_pezzi( string $percorso, int $da, ?string $conto, ?float $scadenza, ?int $massimo = null ): ?array {
+		if ( ! is_file( $percorso ) ) {
+			return null;
+		}
+
+		if ( null === $conto ) {
+			if ( 0 !== $da ) {
+				return null;
+			}
+
+			$contesto = hash_init( 'sha256' );
+		} else {
+			$grezzo = base64_decode( $conto, true ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- il conto a meta' salvato in testo da questo stesso blocco.
+
+			// Un conto rovinato non si legge: PHP lancia un'eccezione o restituisce falso, e la preparazione ricomincia.
+			try {
+				// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_unserialize, WordPress.PHP.NoSilencedErrors.Discouraged -- solo il contesto del calcolo, scritto da questo stesso blocco; un testo rovinato darebbe un avviso, e qui vale come nessun conto.
+				$contesto = false === $grezzo ? false : @unserialize( $grezzo, array( 'allowed_classes' => array( \HashContext::class ) ) );
+			} catch ( \Throwable $errore ) {
+				$contesto = false;
+			}
+
+			if ( ! $contesto instanceof \HashContext ) {
+				return null;
+			}
+		}
+
+		$flusso = fopen( $percorso, 'rb' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- lettura in sola lettura, a pezzi.
+
+		if ( false === $flusso ) {
+			return null;
+		}
+
+		try {
+			if ( 0 !== fseek( $flusso, $da ) ) {
+				return null;
+			}
+
+			$posizione = $da;
+			$letti     = 0;
+
+			while ( ! feof( $flusso ) ) {
+				// Almeno un pezzo per blocco, anche a tempo gia' finito: ogni blocco avanza.
+				if ( ( $letti > 0 && null !== $scadenza && microtime( true ) > $scadenza ) || ( null !== $massimo && $letti >= $massimo ) ) {
+					return array(
+						'posizione' => $posizione,
+						'conto'     => base64_encode( serialize( $contesto ) ), // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize, WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- il conto a meta', in testo.
+						'finito'    => false,
+						'impronta'  => null,
+					);
+				}
+
+				$pezzo = fread( $flusso, null === $massimo ? self::PEZZO : max( 1, min( self::PEZZO, $massimo - $letti ) ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- lettura a pezzi di un file locale.
+
+				if ( false === $pezzo ) {
+					return null;
+				}
+
+				hash_update( $contesto, $pezzo );
+				$posizione += strlen( $pezzo );
+				$letti     += strlen( $pezzo );
+			}
+		} finally {
+			fclose( $flusso ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- chiusura del flusso aperto qui.
+		}
+
+		return array(
+			'posizione' => $posizione,
+			'conto'     => null,
+			'finito'    => true,
+			'impronta'  => hash_final( $contesto ),
+		);
 	}
 
 	/**

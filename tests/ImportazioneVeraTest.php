@@ -45,6 +45,7 @@ use AlboPretorioPa\Importazione;
 use AlboPretorioPa\LettoreBackup;
 use AlboPretorioPa\Lucchetti;
 use AlboPretorioPa\PaginaPubblica;
+use AlboPretorioPa\PreparazioneBackup;
 use AlboPretorioPa\Passaggi;
 use AlboPretorioPa\Repertorio;
 use AlboPretorioPa\RiquadroPassaggi;
@@ -160,6 +161,7 @@ class ImportazioneVeraTest extends \WP_UnitTestCase {
 		}
 
 		SchermataImportazione::fissa_limite_tempo( null );
+		PreparazioneBackup::fissa_limiti( null, null );
 
 		if ( null === $this->inizio_richiesta ) {
 			unset( $_SERVER['REQUEST_TIME_FLOAT'] );
@@ -3527,18 +3529,27 @@ class ImportazioneVeraTest extends \WP_UnitTestCase {
 			unlink( $base ); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- file temporaneo della prova.
 		}
 
-		// Il rapporto a secco dalla schermata.
+		// La lettura dell'archivio senza impronte preparate.
+		$esito = LettoreBackup::leggi( $percorso, microtime( true ) - 1 );
+		$tempo( $esito, 'Lettura dell\'archivio' );
+		// La prima voce si prova sempre (A-369), poi il tempo si guarda prima di ogni voce.
+		$this->assertStringContainsString( 'si erano lette 1 voci dell\'archivio su ' . $voci, $esito->get_error_message(), 'Dice quanto ha letto.' );
+
+		// Il rapporto a secco dalla schermata: un backup della cartella si prepara prima a blocchi (A-364), e il blocco senza tempo si ferma senza errore.
+		\AlboPretorioPa\PreparazioneBackup::cancella();
 		$fuori_tempo();
 		$esito = $rapporto();
-		$tempo( $esito, 'Rapporto' );
-		$this->assertStringContainsString( 'si erano lette 0 voci dell\'archivio su ' . $voci, $esito->get_error_message(), 'Dice quanto ha letto.' );
+		$this->assertIsArray( $esito, is_wp_error( $esito ) ? $esito->get_error_message() : '' );
+		$this->assertArrayHasKey( 'preparazione', $esito, 'Rapporto: al suo posto, a che punto e\' la preparazione.' );
+		$this->assertSame( 1, $esito['preparazione']['voci_fatte'], 'Rapporto: solo la prima voce, che si prova sempre (A-369).' );
+		$this->assertFalse( $esito['preparazione']['pronta'] );
 
 		// Controllo positivo: in tempo, e senza limite del server.
 		$in_tempo();
-		$this->assertIsArray( $rapporto(), 'In tempo il rapporto c\'e\'.' );
+		$this->assertArrayHasKey( 'riepilogo', $rapporto(), 'In tempo il rapporto c\'e\'.' );
 		SchermataImportazione::fissa_limite_tempo( 0 );
 		$_SERVER['REQUEST_TIME_FLOAT'] = microtime( true ) - 100;
-		$this->assertIsArray( $rapporto(), 'Senza limite del server il rapporto c\'e\'.' );
+		$this->assertArrayHasKey( 'riepilogo', $rapporto(), 'Senza limite del server il rapporto c\'e\'.' );
 
 		// L'avvio: niente stato, nessun atto.
 		$fuori_tempo();
@@ -3574,5 +3585,457 @@ class ImportazioneVeraTest extends \WP_UnitTestCase {
 		$finale = SchermataImportazione::importazione_da_invio( $this->invio( 'continua' ) );
 		$this->assertIsArray( $finale, is_wp_error( $finale ) ? $finale->get_error_message() : '' );
 		$this->assertNotSame( array(), $this->importati(), 'In tempo gli atti arrivano.' );
+	}
+
+	/**
+	 * Il rapporto a secco dalla schermata, per un backup della cartella.
+	 *
+	 * @param string $nome Nome del backup nella cartella.
+	 * @return array<string, mixed>|\WP_Error
+	 */
+	private function leggi_dalla_cartella( string $nome = 'backup.zip' ) {
+		return SchermataImportazione::da_invio(
+			array(
+				SchermataImportazione::CAMPO_GETTONE  => wp_create_nonce( SchermataImportazione::AZIONE ),
+				SchermataImportazione::CAMPO_PRESENTE => $nome,
+			),
+			array()
+		);
+	}
+
+	/**
+	 * Le voci di un archivio.
+	 *
+	 * @param string $percorso Archivio.
+	 * @return int
+	 */
+	private function voci_dell_archivio( string $percorso ): int {
+		$archivio = new \ZipArchive();
+		$this->assertTrue( $archivio->open( $percorso ) );
+		$voci = $archivio->count();
+		$archivio->close();
+
+		return $voci;
+	}
+
+	/**
+	 * A-364. Un backup della cartella si prepara a blocchi, una richiesta dopo l'altra: impronte dei file e
+	 * dell'archivio intero calcolate una volta sola, senza scrivere nessun atto, uguali a quelle della lettura intera.
+	 */
+	public function test_a364_preparazione_a_blocchi(): void {
+		$percorso = $this->backup_nella_cartella();
+		$voci     = $this->voci_dell_archivio( $percorso );
+		$byte     = (int) filesize( $percorso );
+
+		// Due voci e mille byte per blocco: l'archivio di prova si prepara in piu' richieste, come un archivio vero da gigabyte.
+		PreparazioneBackup::fissa_limiti( 2, 1000 );
+
+		$passi = array();
+		$esito = $this->leggi_dalla_cartella();
+
+		$giri = 0;
+
+		while ( is_array( $esito ) && isset( $esito['preparazione'] ) && $giri < 100 ) {
+			$passi[] = $esito['preparazione'];
+			$this->assertSame( array(), $this->importati(), 'Durante la preparazione nessun atto.' );
+			$this->assertFalse( get_option( Importazione::OPZIONE ), 'Durante la preparazione nessuna importazione.' );
+			$esito = $this->leggi_dalla_cartella();
+			++$giri;
+		}
+
+		$this->assertIsArray( $esito, is_wp_error( $esito ) ? $esito->get_error_message() : '' );
+		$this->assertArrayHasKey( 'riepilogo', $esito, 'Finita la preparazione, il rapporto.' );
+
+		// Prima le voci, due per blocco, poi l'archivio intero, mille byte per blocco.
+		$this->assertSame(
+			array(
+				'voci_fatte' => 2,
+				'voci'       => $voci,
+				'byte_fatti' => 0,
+				'byte'       => $byte,
+			),
+			array_intersect_key( $passi[0], array_flip( array( 'voci_fatte', 'voci', 'byte_fatti', 'byte' ) ) ),
+			'Il primo blocco: due voci.'
+		);
+		// L'ultimo blocco delle voci comincia anche l'archivio, e l'ultimo dell'archivio e' nella richiesta del rapporto.
+		$attese = ( (int) ceil( $voci / 2 ) - 1 ) + ( (int) ceil( $byte / 1000 ) - 1 );
+		$this->assertCount( $attese, $passi, 'Un blocco per ogni due voci e per ogni mille byte.' );
+
+		foreach ( $passi as $numero => $passo ) {
+			$this->assertFalse( $passo['pronta'] );
+
+			if ( $numero > 0 ) {
+				$prima = $passi[ $numero - 1 ];
+				$this->assertTrue( $passo['voci_fatte'] > $prima['voci_fatte'] || $passo['byte_fatti'] > $prima['byte_fatti'], 'Ogni blocco va avanti.' );
+				$this->assertLessThanOrEqual( 1000, $passo['byte_fatti'] - $prima['byte_fatti'] );
+			}
+		}
+
+		$stato = PreparazioneBackup::stato();
+		$this->assertGreaterThan( 1, $stato['pezzi'], 'Precondizione: le impronte in piu\' pezzi salvati.' );
+		$salvate = 0;
+
+		for ( $numero = 0; $numero < $stato['pezzi']; $numero++ ) {
+			$salvate += count( get_option( PreparazioneBackup::PREFISSO_PEZZO . $numero ) );
+		}
+
+		$this->assertSame( count( self::FILE ), $salvate, 'Ogni impronta e\' salvata una volta sola.' );
+
+		// Le impronte preparate sono quelle della lettura intera, e quella dell'archivio e' l'impronta del file.
+		$preparate = PreparazioneBackup::preparate( $percorso );
+		$this->assertIsArray( $preparate );
+		$this->assertSame( hash_file( 'sha256', $percorso ), $preparate['impronta'] );
+		$this->assertEquals( LettoreBackup::leggi( $percorso ), LettoreBackup::leggi( $percorso, null, $preparate ), 'La lettura con le impronte preparate e\' uguale a quella intera.' );
+		$this->assertSame( count( self::FILE ), count( $preparate['file'] ) );
+
+		foreach ( self::FILE as $nome => $dati ) {
+			$this->assertSame( $dati[1], $preparate['file'][ $nome ]['impronta'], $nome );
+		}
+
+		// L'impronta dell'archivio a pezzi si ferma a meta', e riprende dal conto salvato. A tempo finito legge comunque un pezzo (A-369).
+		$fermo = LettoreBackup::impronta_a_pezzi( $percorso, 0, null, null, 1000 );
+		$this->assertSame( 1000, $fermo['posizione'], 'Si ferma dove gli si dice.' );
+		$this->assertFalse( $fermo['finito'] );
+		$this->assertSame( hash_file( 'sha256', $percorso ), LettoreBackup::impronta_a_pezzi( $percorso, $fermo['posizione'], $fermo['conto'], null )['impronta'], 'E riprende dal conto.' );
+
+		// Controllo positivo: senza limiti per blocco, la preparazione si fa tutta nella prima richiesta e il rapporto arriva subito.
+		PreparazioneBackup::cancella();
+		PreparazioneBackup::fissa_limiti( null, null );
+		$this->assertArrayHasKey( 'riepilogo', $this->leggi_dalla_cartella() );
+	}
+
+	/**
+	 * A-365. Con la preparazione pronta, il rapporto, l'avvio e i blocchi usano le impronte salvate e non ricalcolano.
+	 *
+	 * Lo si vede cambiando a mano le impronte salvate: le letture riportano quelle, non quelle del file.
+	 */
+	public function test_a365_impronte_preparate_si_usano(): void {
+		$percorso = $this->backup_nella_cartella();
+		$this->assertArrayHasKey( 'riepilogo', $this->leggi_dalla_cartella(), 'Precondizione: preparato e letto.' );
+
+		$finta = str_repeat( 'a', 64 );
+		$stato = PreparazioneBackup::stato();
+		$pezzo = get_option( PreparazioneBackup::PREFISSO_PEZZO . '0' );
+
+		$this->assertSame( 'pronta', $stato['fase'] );
+		$this->assertIsArray( $pezzo );
+		$this->assertArrayHasKey( 'delibera-10.pdf', $pezzo, 'Precondizione: il primo pezzo ha il file da cambiare.' );
+
+		$stato['impronta']                    = $finta;
+		$pezzo['delibera-10.pdf']['impronta'] = str_repeat( 'b', 64 );
+		update_option( PreparazioneBackup::OPZIONE, $stato, false );
+		update_option( PreparazioneBackup::PREFISSO_PEZZO . '0', $pezzo, false );
+
+		// L'impronta dell'archivio, che l'avvio e ogni blocco confrontano.
+		$this->assertSame( $finta, Importazione::impronta_backup( $percorso ), 'L\'impronta dell\'archivio e\' quella salvata.' );
+
+		// Il rapporto, che usano anche l'avvio e i blocchi.
+		$documenti = array();
+
+		foreach ( Importazione::rapporto( $percorso )['atti'] as $atto ) {
+			foreach ( $atto['documenti'] as $documento ) {
+				$documenti[ (string) $documento['file'] ] = $documento['impronta'];
+			}
+		}
+
+		$this->assertSame( str_repeat( 'b', 64 ), $documenti['delibera-10.pdf'], 'Il rapporto riporta l\'impronta salvata.' );
+
+		// Il blocco dell'importazione: con il nome del file SQL salvato cambiato, il blocco cerca quello e non lo trova.
+		PreparazioneBackup::cancella();
+		$this->assertArrayHasKey( 'riepilogo', $this->leggi_dalla_cartella() );
+		$this->avvia_diretto( $percorso );
+		$stato                   = PreparazioneBackup::stato();
+		$stato['sql'][0]['nome'] = 'nessuno.sql';
+		update_option( PreparazioneBackup::OPZIONE, $stato, false );
+
+		$blocco = Importazione::prosegui( Importazione::ATTI_PER_BLOCCO, microtime( true ) + 3600 );
+		$this->assertWPError( $blocco, 'Il blocco legge il file SQL indicato dalla preparazione.' );
+		$this->assertSame( 'albo_importazione_lettura', $blocco->get_error_code() );
+		$this->assertSame( 0, Importazione::stato()['posizione'], 'E non porta niente.' );
+
+		// Controllo positivo: senza preparazione, le impronte del file.
+		PreparazioneBackup::cancella();
+		$this->assertSame( hash_file( 'sha256', $percorso ), Importazione::impronta_backup( $percorso ) );
+		$documenti = array();
+
+		foreach ( Importazione::rapporto( $percorso )['atti'] as $atto ) {
+			foreach ( $atto['documenti'] as $documento ) {
+				$documenti[ (string) $documento['file'] ] = $documento['impronta'];
+			}
+		}
+
+		$this->assertSame( self::FILE['delibera-10.pdf'][1], $documenti['delibera-10.pdf'] );
+	}
+
+	/**
+	 * A-366. Il legame: le impronte salvate valgono solo per lo stesso file, e un file cambiato le fa ricalcolare.
+	 */
+	public function test_a366_legame_con_il_file(): void {
+		$percorso = $this->backup_nella_cartella();
+		$this->assertArrayHasKey( 'riepilogo', $this->leggi_dalla_cartella() );
+		$this->assertIsArray( PreparazioneBackup::preparate( $percorso ), 'Precondizione: preparato.' );
+
+		// Solo la data di modifica.
+		$this->assertTrue( touch( $percorso, time() + 120 ) );
+		$this->assertNull( PreparazioneBackup::preparate( $percorso ), 'Un\'altra data: le impronte non valgono.' );
+		$this->assertSame( hash_file( 'sha256', $percorso ), Importazione::impronta_backup( $percorso ), 'L\'impronta dell\'archivio si ricalcola.' );
+
+		// Un file dell'archivio cambiato.
+		$this->assertArrayHasKey( 'riepilogo', $this->leggi_dalla_cartella(), 'Si prepara di nuovo.' );
+		$this->assertIsArray( PreparazioneBackup::preparate( $percorso ) );
+		$archivio = new \ZipArchive();
+		$this->assertTrue( $archivio->open( $percorso ) );
+		$archivio->addFromString( 'delibera-10.pdf', '%PDF-1.4 un altro file' );
+		$archivio->close();
+		clearstatcache();
+
+		$this->assertNull( PreparazioneBackup::preparate( $percorso ), 'Un file cambiato: le impronte non valgono.' );
+		$this->assertSame( hash_file( 'sha256', $percorso ), Importazione::impronta_backup( $percorso ) );
+		$this->assertArrayHasKey( 'riepilogo', $this->leggi_dalla_cartella(), 'Si prepara di nuovo.' );
+		$this->assertSame( hash( 'sha256', '%PDF-1.4 un altro file' ), PreparazioneBackup::preparate( $percorso )['file']['delibera-10.pdf']['impronta'], 'Con le impronte nuove.' );
+
+		// Un'importazione avviata con le impronte preparate si ferma al blocco dopo, se il file cambia.
+		$intatto = $this->backup_nella_cartella( null, null, 'intatto.zip' );
+		$this->assertArrayHasKey( 'riepilogo', $this->leggi_dalla_cartella( 'intatto.zip' ) );
+		$this->avvia_diretto( $intatto );
+		$this->assertTrue( Importazione::in_corso(), 'Precondizione: importazione in corso.' );
+		$this->assertTrue( $archivio->open( $intatto ) );
+		$archivio->addFromString( 'avviso-11.pdf', '%PDF-1.4 un altro file ancora' );
+		$archivio->close();
+		clearstatcache();
+
+		$blocco = SchermataImportazione::importazione_da_invio( $this->invio( 'continua' ) );
+		$this->assertWPError( $blocco );
+		$this->assertSame( 'albo_importazione_backup_cambiato', $blocco->get_error_code() );
+	}
+
+	/**
+	 * A-367. Una preparazione alla volta: due richieste insieme non si sovrappongono, e quella del backup
+	 * che si sta importando non si butta per leggerne un altro.
+	 */
+	public function test_a367_una_preparazione_alla_volta(): void {
+		$primo = $this->backup_nella_cartella();
+		$this->backup_nella_cartella( null, null, 'altro.zip' );
+
+		$this->altra = new \wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
+		$this->assertSame( '1', (string) $this->altra->get_var( $this->altra->prepare( 'SELECT GET_LOCK( %s, 0 )', Lucchetti::nome( PreparazioneBackup::LUCCHETTO ) ) ) );
+
+		$esito = $this->leggi_dalla_cartella();
+		$this->assertWPError( $esito );
+		$this->assertSame( 'albo_importazione_preparazione_occupata', $esito->get_error_code() );
+		$this->assertNull( PreparazioneBackup::stato(), 'Niente salvato.' );
+
+		LucchettoUnico::rilascia_tutti( $this->altra );
+		$this->altra->close();
+		$this->altra = null;
+
+		// Si importa il primo backup, e intanto si prova a leggerne un altro.
+		$this->assertArrayHasKey( 'riepilogo', $this->leggi_dalla_cartella() );
+		$this->avvia_diretto( $primo );
+		$this->assertTrue( Importazione::in_corso(), 'Precondizione: importazione in corso.' );
+
+		$esito = $this->leggi_dalla_cartella( 'altro.zip' );
+		$this->assertWPError( $esito );
+		$this->assertSame( 'albo_importazione_preparazione_in_uso', $esito->get_error_code() );
+		$this->assertIsArray( PreparazioneBackup::preparate( $primo ), 'La preparazione del backup in importazione resta.' );
+
+		// Controllo positivo: interrotta l'importazione, la sua preparazione se ne va e l'altro backup si legge.
+		$this->assertSame( 'interrotta', SchermataImportazione::importazione_da_invio( $this->invio( 'interrompi' ) )['stato'] );
+		$this->assertNull( PreparazioneBackup::stato(), 'Interrotta l\'importazione, la preparazione non resta: porta i nomi dei file.' );
+		$this->assertArrayHasKey( 'riepilogo', $this->leggi_dalla_cartella( 'altro.zip' ) );
+		$this->assertNotNull( PreparazioneBackup::stato(), 'Precondizione: l\'altro backup preparato.' );
+
+		// Finita l'importazione, anche.
+		$this->importa_tutto( SchermataImportazione::cartella() . '/altro.zip' );
+		$this->assertNull( PreparazioneBackup::stato(), 'Finita l\'importazione, la preparazione non resta.' );
+	}
+
+	/**
+	 * A-368. Preparazione rovinata o archivio sbagliato: un pezzo che manca fa ricominciare, e un archivio che
+	 * non si legge da' lo stesso errore della lettura intera, anche con le voci divise fra piu' richieste.
+	 */
+	public function test_a368_preparazione_rovinata(): void {
+		$percorso = $this->backup_nella_cartella();
+		$this->assertArrayHasKey( 'riepilogo', $this->leggi_dalla_cartella() );
+
+		// Un pezzo che manca: le impronte non si usano, e la lettura dopo prepara di nuovo.
+		delete_option( PreparazioneBackup::PREFISSO_PEZZO . '0' );
+		$this->assertNull( PreparazioneBackup::preparate( $percorso ) );
+		$this->assertArrayHasKey( 'riepilogo', $this->leggi_dalla_cartella() );
+		$this->assertIsArray( PreparazioneBackup::preparate( $percorso ), 'Preparato di nuovo.' );
+
+		// Un pezzo in meno nel conto dello stato: le impronte non sono tutte, e non si usano.
+		$stato = PreparazioneBackup::stato();
+		$this->assertSame( 1, $stato['pezzi'], 'Precondizione: un pezzo solo.' );
+		$stato['pezzi'] = 0;
+		update_option( PreparazioneBackup::OPZIONE, $stato, false );
+		$this->assertNull( PreparazioneBackup::preparate( $percorso ) );
+		$this->assertArrayHasKey( 'riepilogo', $this->leggi_dalla_cartella() );
+		$this->assertIsArray( PreparazioneBackup::preparate( $percorso ), 'Preparato di nuovo.' );
+
+		// Un pezzo rimasto da una richiesta interrotta dopo averlo scritto e prima di contarlo: si riscrive.
+		PreparazioneBackup::cancella();
+		PreparazioneBackup::fissa_limiti( 2, null );
+		$this->assertArrayHasKey( 'preparazione', $this->leggi_dalla_cartella() );
+		$stato = PreparazioneBackup::stato();
+		add_option( PreparazioneBackup::PREFISSO_PEZZO . $stato['pezzi'], array( 'resto.pdf' => array() ), '', false );
+		PreparazioneBackup::fissa_limiti( null, null );
+		$this->assertArrayHasKey( 'riepilogo', $this->leggi_dalla_cartella() );
+		$this->assertIsArray( PreparazioneBackup::preparate( $percorso ), 'Preparato, con il pezzo riscritto.' );
+
+		// Il conto a meta' dell'impronta dell'archivio rovinato, in due modi: si ricomincia, senza errori.
+		$rovinati = array(
+			'dati malformati' => static function ( string $conto ): string {
+				return base64_encode( str_replace( 'i:1;i:0;', 'i:1;s:1:"x";', (string) base64_decode( $conto ) ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode, WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- prova: il conto salvato rovinato.
+			},
+			'testo qualsiasi' => static function (): string {
+				return base64_encode( 'testo qualsiasi' ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- prova: il conto salvato rovinato.
+			},
+		);
+
+		foreach ( $rovinati as $caso => $rovina ) {
+			PreparazioneBackup::cancella();
+			PreparazioneBackup::fissa_limiti( null, 100 );
+			$this->assertArrayHasKey( 'preparazione', $this->leggi_dalla_cartella(), $caso . ': precondizione, preparazione a meta\'.' );
+			$stato = PreparazioneBackup::stato();
+			$this->assertSame( 'impronta', $stato['fase'], $caso . ': precondizione, all\'impronta dell\'archivio.' );
+			$this->assertIsString( $stato['conto'] );
+			$this->assertStringContainsString( 'i:1;i:0;', (string) base64_decode( $stato['conto'] ), $caso . ': precondizione, il conto ha il campo da rovinare.' ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- prova.
+			$stato['conto'] = $rovina( $stato['conto'] );
+			update_option( PreparazioneBackup::OPZIONE, $stato, false );
+
+			$esito = $this->leggi_dalla_cartella();
+			$this->assertIsArray( $esito, $caso );
+			$this->assertSame( 0, $esito['preparazione']['voci_fatte'], $caso . ': si ricomincia da capo.' );
+			$this->assertNull( PreparazioneBackup::stato(), $caso . ': la preparazione rovinata non resta.' );
+
+			PreparazioneBackup::fissa_limiti( null, null );
+			$this->assertArrayHasKey( 'riepilogo', $this->leggi_dalla_cartella(), $caso . ': poi si prepara e si legge.' );
+			$this->assertSame( hash_file( 'sha256', $percorso ), PreparazioneBackup::preparate( $percorso )['impronta'], $caso );
+		}
+
+		// Lo stato rovinato vale come nessuno.
+		update_option( PreparazioneBackup::OPZIONE, 'rovinato', false );
+		$this->assertNull( PreparazioneBackup::stato() );
+		$this->assertNull( PreparazioneBackup::preparate( $percorso ) );
+		$this->assertArrayHasKey( 'riepilogo', $this->leggi_dalla_cartella() );
+		$this->assertIsArray( PreparazioneBackup::preparate( $percorso ), 'Preparato di nuovo.' );
+
+		// Due file con lo stesso nome e contenuto diverso, letti in due richieste diverse: una voce per blocco.
+		$sql      = $this->sql_vecchio( $this->tabelle_vecchie( $this->atti_di_prova(), $this->allegati_di_prova() ) );
+		$cartella = SchermataImportazione::cartella();
+		$archivi  = array(
+			'omonimi.zip' => array(
+				'doc-a.pdf' => 'primo',
+				'doc-b.pdf' => 'secondo',
+			),
+			'gemelli.zip' => array(
+				'doc-a.pdf' => 'stesso',
+				'doc-b.pdf' => 'stesso',
+			),
+		);
+
+		foreach ( $archivi as $nome => $file ) {
+			$zip = $this->zip_vecchio( $sql, $file );
+			file_put_contents( $cartella . '/' . $nome, str_replace( 'doc-b.pdf', 'doc-a.pdf', (string) file_get_contents( $zip ) ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- archivio della prova.
+		}
+
+		// Due file SQL con lo stesso nome e contenuto diverso.
+		$zip = $this->zip_vecchio( $sql, array( 'AlboPretorio20411001_0931.sql' => $sql . "\n-- altro\n" ) );
+		file_put_contents( $cartella . '/sql-omonimi.zip', str_replace( 'AlboPretorio20411001_0931.sql', 'AlboPretorio20411001_0930.sql', (string) file_get_contents( $zip ) ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- archivio della prova.
+
+		PreparazioneBackup::fissa_limiti( 1, null );
+
+		foreach ( array( 'omonimi.zip', 'sql-omonimi.zip' ) as $nome ) {
+			$intera = LettoreBackup::leggi( $cartella . '/' . $nome );
+			$this->assertWPError( $intera, 'Precondizione: la lettura intera rifiuta i due omonimi.' );
+
+			$esito = $this->leggi_dalla_cartella( $nome );
+
+			$giri = 0;
+
+			while ( is_array( $esito ) && isset( $esito['preparazione'] ) && $giri < 20 ) {
+				$esito = $this->leggi_dalla_cartella( $nome );
+				++$giri;
+			}
+
+			$this->assertWPError( $esito, $nome );
+			$this->assertSame( $intera->get_error_message(), $esito->get_error_message(), $nome . ': lo stesso errore della lettura intera.' );
+			$this->assertNull( PreparazioneBackup::stato(), $nome . ': la preparazione sbagliata non resta.' );
+		}
+
+		// Controllo positivo: due voci con lo stesso nome e lo stesso contenuto sono lo stesso file, anche in due richieste.
+		$esito = $this->leggi_dalla_cartella( 'gemelli.zip' );
+
+		$giri = 0;
+
+		while ( is_array( $esito ) && isset( $esito['preparazione'] ) && $giri < 20 ) {
+			$esito = $this->leggi_dalla_cartella( 'gemelli.zip' );
+			++$giri;
+		}
+
+		$this->assertArrayHasKey( 'riepilogo', $esito );
+		$this->assertEquals( LettoreBackup::leggi( $cartella . '/gemelli.zip' ), LettoreBackup::leggi( $cartella . '/gemelli.zip', null, PreparazioneBackup::preparate( $cartella . '/gemelli.zip' ) ) );
+	}
+
+	/**
+	 * A-369. Una voce dell'archivio che da sola non si legge nel tempo del blocco: la preparazione non gira a
+	 * vuoto ripartendo sempre da lei, ma si ferma con il messaggio del tempo, e quanto preparato resta.
+	 */
+	public function test_a369_voce_troppo_grande_per_il_blocco(): void {
+		$sql      = $this->sql_vecchio( $this->tabelle_vecchie( $this->atti_di_prova(), $this->allegati_di_prova() ) );
+		$zip      = $this->zip_vecchio( $sql );
+		$grande   = $this->temporaneo( '.pdf' );
+		$flusso   = fopen( $grande, 'wb' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- prova: un file grande scritto a pezzi.
+		$pezzo    = random_bytes( 1048576 );
+		$cartella = SchermataImportazione::cartella();
+
+		// Piu' di un pezzo di lettura (un mebibyte): il tempo si guarda dopo ogni pezzo.
+		for ( $volta = 0; $volta < 3; $volta++ ) {
+			fwrite( $flusso, $pezzo ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- prova.
+		}
+
+		fclose( $flusso ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- prova.
+
+		$archivio = new \ZipArchive();
+		$this->assertTrue( $archivio->open( $zip ) );
+		$archivio->addFile( $grande, 'grande.pdf' );
+		$archivio->setCompressionName( 'grande.pdf', \ZipArchive::CM_STORE );
+		$archivio->addFromString( 'piccolo.pdf', '%PDF-1.4 piccolo' );
+		$archivio->close();
+		$this->crea_cartella( $cartella );
+		$this->assertTrue( copy( $zip, $cartella . '/grande.zip' ) );
+		$percorso = $cartella . '/grande.zip';
+
+		// Tempo gia' finito a ogni richiesta, come su un server lento con un file enorme. Il primo blocco annota il file SQL, che non si legge
+		// qui, e avanza di una voce: la prima voce di un blocco si prova sempre.
+		$esito = PreparazioneBackup::prepara( $percorso, microtime( true ) - 1 );
+		$this->assertIsArray( $esito, 'Primo blocco: avanza.' );
+		$this->assertFalse( $esito['pronta'] );
+		$this->assertSame( 1, PreparazioneBackup::stato()['posizione'] );
+
+		// Il file grande non si legge nel tempo: errore chiaro, non un blocco che riparte da capo senza fine.
+		foreach ( array( 'secondo blocco', 'terzo blocco' ) as $caso ) {
+			$esito = PreparazioneBackup::prepara( $percorso, microtime( true ) - 1 );
+			$this->assertWPError( $esito, $caso );
+			$this->assertSame( 'albo_importazione_tempo', $esito->get_error_code(), $caso );
+			$this->assertStringContainsString( 'grande.pdf', $esito->get_error_message(), $caso . ': dice quale file.' );
+			$this->assertStringContainsString( 'max_execution_time', $esito->get_error_message(), $caso . ': dice che cosa alzare.' );
+			$this->assertSame( 1, PreparazioneBackup::stato()['posizione'], $caso . ': quanto preparato resta, fermo davanti al file grande.' );
+		}
+
+		$this->assertSame( array(), $this->importati(), 'Nessun atto.' );
+
+		// L'impronta dell'archivio intero, l'ultima fase, legge almeno un pezzo anche a tempo finito: avanza sempre.
+		$parziale = LettoreBackup::impronta_a_pezzi( $percorso, 0, null, microtime( true ) - 1 );
+		$this->assertIsArray( $parziale );
+		$this->assertFalse( $parziale['finito'] );
+		$this->assertSame( LettoreBackup::PEZZO, $parziale['posizione'] );
+
+		// Controllo positivo: con il tempo, la preparazione riprende e finisce.
+		$esito = PreparazioneBackup::prepara( $percorso, null );
+		$this->assertIsArray( $esito );
+		$this->assertTrue( $esito['pronta'] );
+		$this->assertSame( hash_file( 'sha256', $grande ), PreparazioneBackup::preparate( $percorso )['file']['grande.pdf']['impronta'] );
 	}
 }

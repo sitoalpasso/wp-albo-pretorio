@@ -298,9 +298,20 @@ final class SchermataImportazione {
 			}
 
 			$percorso = self::cartella() . '/' . $nome;
+
+			// Un backup della cartella si prepara una volta: le impronte calcolate a blocchi servono poi al rapporto, all'avvio e ai blocchi.
+			$preparazione = PreparazioneBackup::prepara( $percorso, self::scadenza_preparazione() );
+
+			if ( is_wp_error( $preparazione ) ) {
+				return $preparazione;
+			}
+
+			if ( ! $preparazione['pronta'] ) {
+				return array( 'preparazione' => $preparazione );
+			}
 		}
 
-		$letto = LettoreBackup::leggi( $percorso, self::scadenza_lettura() );
+		$letto = LettoreBackup::leggi( $percorso, self::scadenza_lettura(), PreparazioneBackup::preparate( $percorso ) );
 
 		if ( is_wp_error( $letto ) ) {
 			return $letto;
@@ -439,6 +450,26 @@ final class SchermataImportazione {
 	}
 
 	/**
+	 * L'istante oltre il quale un blocco della preparazione del backup si ferma.
+	 *
+	 * Meta' del tempo che il server concede alla richiesta, contato da quando
+	 * la richiesta e' arrivata: se la preparazione finisce, nella stessa
+	 * richiesta resta il tempo per il rapporto. Nullo se il server non pone
+	 * limiti, e la preparazione si fa tutta in una volta.
+	 *
+	 * @return float|null
+	 */
+	public static function scadenza_preparazione(): ?float {
+		$limite = self::limite_tempo();
+
+		if ( $limite <= 0 ) {
+			return null;
+		}
+
+		return self::inizio_richiesta() + $limite / 2;
+	}
+
+	/**
 	 * Fissa, per le prove, il tempo che il server concede a una richiesta; nullo torna a quello vero.
 	 *
 	 * Cambiare `max_execution_time` dentro le prove armerebbe davvero il limite.
@@ -511,6 +542,8 @@ final class SchermataImportazione {
 
 		if ( is_wp_error( $esito ) ) {
 			printf( '<div class="notice notice-error"><p>%s</p></div>', esc_html( $esito->get_error_message() ) );
+		} elseif ( is_array( $esito ) && isset( $esito['preparazione'] ) ) {
+			self::stampa_preparazione( $esito['preparazione'], (string) $dalla_cartella );
 		} elseif ( is_array( $esito ) ) {
 			self::stampa( $esito );
 
@@ -847,6 +880,40 @@ final class SchermataImportazione {
 		);
 
 		submit_button( __( 'Leggi il backup', 'albo-pretorio-pa' ), 'primary', 'submit', false );
+		echo '</form>';
+	}
+
+	/**
+	 * A che punto e' la preparazione del backup, con il modulo per continuarla.
+	 *
+	 * @param array<string, mixed> $avanzamento A che punto e' la preparazione.
+	 * @param string               $nome        Nome del backup nella cartella.
+	 */
+	private static function stampa_preparazione( array $avanzamento, string $nome ): void {
+		printf( '<h2 id="albo-pretorio-preparazione">%s</h2>', esc_html__( 'Preparazione del backup', 'albo-pretorio-pa' ) );
+		printf(
+			'<p class="albo-pretorio-preparazione" data-voci-fatte="%1$d" data-voci="%2$d" data-byte-fatti="%3$d" data-byte="%4$d">%5$s</p>',
+			(int) $avanzamento['voci_fatte'],
+			(int) $avanzamento['voci'],
+			(int) $avanzamento['byte_fatti'],
+			(int) $avanzamento['byte'],
+			esc_html(
+				sprintf(
+					/* translators: 1: nome del backup, 2: voci lette, 3: voci dell'archivio, 4: parte dell'archivio letta, 5: dimensione dell'archivio. */
+					__( 'Il backup %1$s e\' grande: prima del rapporto si calcolano, una volta sola, le impronte dei suoi file e dell\'archivio intero, un pezzo per richiesta, e si ricordano per il rapporto e per l\'importazione. Finora: %2$d voci su %3$d, e %4$s su %5$s dell\'archivio. Non si e\' scritto nessun atto. Si continua con il pulsante qui sotto finche\' compare il rapporto.', 'albo-pretorio-pa' ),
+					$nome,
+					(int) $avanzamento['voci_fatte'],
+					(int) $avanzamento['voci'],
+					size_format( (int) $avanzamento['byte_fatti'] ),
+					size_format( (int) $avanzamento['byte'] )
+				)
+			)
+		);
+
+		echo '<form method="post" action="' . esc_url( self::indirizzo() . '#albo-pretorio-preparazione' ) . '">';
+		wp_nonce_field( self::AZIONE, self::CAMPO_GETTONE, false );
+		printf( '<input type="hidden" name="%1$s" value="%2$s" />', esc_attr( self::CAMPO_PRESENTE ), esc_attr( $nome ) );
+		submit_button( __( 'Continua la preparazione', 'albo-pretorio-pa' ), 'primary', 'submit', false );
 		echo '</form>';
 	}
 

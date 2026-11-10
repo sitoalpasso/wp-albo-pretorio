@@ -111,3 +111,7 @@ Schede presenti:
 - [`controllo-del-compito.md`](controllo-del-compito.md): quando il compito orario non gira
   oltre la soglia scelta dall'amministrazione, un messaggio di posta ai destinatari indicati e
   un avviso in bacheca a chi pubblica. Righe di collaudo A-358..A-363.
+- [`backup-grandi.md`](backup-grandi.md): un backup che non si legge nel tempo di una
+  richiesta. Prima la lettura che si ferma con un messaggio (A-347), poi la preparazione che
+  calcola le impronte una volta, a blocchi, e le ricorda per il rapporto, l'avvio e i blocchi
+  dell'importazione. Righe di collaudo A-364..A-368.

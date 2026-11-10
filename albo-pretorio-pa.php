@@ -254,6 +254,7 @@ require_once __DIR__ . '/includes/class-copie-storico.php';
 require_once __DIR__ . '/includes/class-schermata-storico.php';
 require_once __DIR__ . '/includes/class-schermata-copie.php';
 require_once __DIR__ . '/includes/class-lettore-backup.php';
+require_once __DIR__ . '/includes/class-preparazione-backup.php';
 require_once __DIR__ . '/includes/class-analisi-importazione.php';
 require_once __DIR__ . '/includes/class-importazione.php';
 require_once __DIR__ . '/includes/class-schermata-importazione.php';

@@ -235,6 +235,14 @@ Questa è la mappa delle azioni:
   l'elenco degli atti da portare e a che punto si è, gli esiti per atto con i soli numeri di
   registro, mai gli oggetti). Le operazioni prendono un turno nella banca dati (`GET_LOCK`),
   che non lascia niente scritto.
+- **Preparazione di un backup grande**: l'opzione `albo_pretorio_preparazione_backup`, con il
+  percorso del backup, il legame con il file (dimensione, data di modifica e indice
+  dell'archivio), a che punto è, il conto a metà dell'impronta dell'archivio e, alla fine,
+  quell'impronta; più le opzioni `albo_pretorio_preparazione_backup_pezzo_N`, con le impronte
+  dei file dell'archivio, 200 per pezzo. Solo nomi dei file, impronte e dimensioni, ma i nomi
+  dei file di un backup vecchio possono contenere nomi di persone: la preparazione si toglie
+  quando l'importazione di quel backup finisce o si interrompe. Una sola preparazione alla
+  volta, sotto un lucchetto della banca dati.
 - **Battito** (di core): il timestamp dell'ultima esecuzione riuscita del cron.
 - **Configurazione**: tipi di atto con durata in giorni (obbligatoria per tipo),
   elenco delle amministrazioni ospitate (vuoto finché non se ne aggiunge una, ALBO-29;
