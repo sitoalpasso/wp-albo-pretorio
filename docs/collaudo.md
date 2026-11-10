@@ -944,7 +944,7 @@ dicevano una cosa non vera o non dicevano all'addetto cosa fare.
 Stesso prefisso `A-`. Righe di ALBO-22 e ALBO-34, quelle della scheda
 [`ruolo-del-redattore.md`](implementazione/ruolo-del-redattore.md), in
 `tests/RuoloRedattoreTest.php` (A-286..A-289) e `tests/ScadutiRiservatiTest.php`
-(A-290..A-292).
+(A-290..A-292, A-371).
 
 | Riga | Stato | Prova | Atteso |
 |---|---|---|---|
@@ -955,6 +955,7 @@ Stesso prefisso `A-`. Righe di ALBO-22 e ALBO-34, quelle della scheda
 | A-290 | fatto | **Lo scaduto non si apre a chi redige soltanto**: un atto scaduto, uno in corso e una bozza; il ruolo del redattore e l'insieme di chi redige dato a mano; poi chi pubblica con il ruolo dell'albo, chi ha l'insieme di chi pubblica senza la consultazione, l'amministratore, chi consulta soltanto | a chi redige soltanto sono negati modifica, lettura e cancellazione dello scaduto, e lettura e modifica del suo documento; l'atto in corso e la bozza del suo autore si aprono; chi pubblica e l'amministratore aprono lo scaduto e ne leggono il documento; chi consulta soltanto lo legge e non lo modifica. Anche l'atto tolto dall'albo non si apre a chi redige soltanto (A-239) |
 | A-291 | fatto | **L'elenco degli atti**: uno scaduto, tre con la fine guasta (scritta a parole, un giorno che non esiste, due date), uno in corso, uno all'ultimo giorno, una bozza; poi un'interrogazione degli articoli | chi redige soltanto, con il ruolo o con l'insieme dato a mano, vede soltanto l'atto in corso, quello all'ultimo giorno e la bozza; chi pubblica e l'amministratore vedono tutto; le altre interrogazioni non cambiano |
 | A-292 | fatto | **La consegna amministrativa**: il documento di un atto scaduto chiesto dal ruolo del redattore e dall'insieme di chi redige dato a mano; poi il documento dell'atto in corso del suo autore; poi il documento dello scaduto chiesto da chi pubblica | i primi due rifiutati; l'atto in corso si consegna; chi pubblica riceve il documento dello scaduto. Richiede il meccanismo comune con l'interfaccia 1.11.0 |
+| A-371 | fatto | **I numeri in cima all'elenco degli atti**: al 10 ottobre 2041 un atto scaduto e portato a "Pubblicazione conclusa" dal compito, di un redattore; uno scaduto ancora pubblicato, uno in corso e una bozza di un altro utente con il ruolo del redattore; una bozza di chi pubblica | per il ruolo del redattore l'elenco mostra tre atti e le voci dicono Tutti 3, Miei 2, Pubblicati 1, Bozze 2, senza la voce della pubblicazione conclusa, anche se WordPress, contando da sé, avrebbe nascosto "Miei"; per l'altro redattore, il cui solo atto è il concluso, niente voce "Miei" e un solo pubblicato. **Controlli positivi**: chi pubblica e l'amministratore contano tutto, Tutti 5, Pubblicati 2 e un concluso; fuori dall'elenco, anche per il redattore, i numeri di WordPress restano quelli veri. **Lettura che non risponde**: con la lettura degli scaduti rotta, niente voce dei pubblicati né dei conclusi e niente "Miei", bozze 2 e Tutti 2; con la lettura di "Miei" rotta, niente "Miei" e un pubblicato. Riparate le letture, i numeri tornano |
 
 ## Sostituzione per oscuramento
 

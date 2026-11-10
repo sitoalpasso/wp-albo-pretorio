@@ -380,6 +380,8 @@ add_action( 'admin_post_conformita_core_allegato', array( DocumentiAtto::class, 
  */
 add_filter( 'map_meta_cap', array( ScadutiRiservati::class, 'da_map_meta_cap' ), 10, 4 );
 add_filter( 'posts_where', array( ScadutiRiservati::class, 'da_posts_where' ), 10, 2 );
+add_filter( 'wp_count_posts', array( ScadutiRiservati::class, 'da_wp_count_posts' ), 10, 2 );
+add_filter( 'views_edit-' . TIPO, array( ScadutiRiservati::class, 'da_views_edit' ) );
 
 /*
  * I due passaggi che partono dalla verifica hanno un riquadro nella schermata

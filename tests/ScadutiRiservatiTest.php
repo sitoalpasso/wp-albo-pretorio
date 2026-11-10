@@ -1,6 +1,6 @@
 <?php
 /**
- * Gli atti scaduti in amministrazione: righe A-290..A-292 (ALBO-34).
+ * Gli atti scaduti in amministrazione: righe A-290..A-292 e A-371 (ALBO-34).
  *
  * Un atto la cui pubblicazione e' finita si consulta con il permesso apposito,
  * e chi redige soltanto non lo ha. In amministrazione l'atto scaduto non si
@@ -15,6 +15,7 @@ declare( strict_types = 1 );
 
 namespace AlboPretorioPa\Tests;
 
+use AlboPretorioPa\ChiusuraPubblicazione;
 use AlboPretorioPa\DocumentiAtto;
 use AlboPretorioPa\Permessi;
 
@@ -292,5 +293,175 @@ class ScadutiRiservatiTest extends \WP_UnitTestCase {
 
 		$this->assertSame( 200, $this->consegna_come( $this->redattore, (int) DocumentiAtto::principale( $attuale ) ), 'Controllo positivo: il documento dell\'atto in corso del suo autore si consegna.' );
 		$this->assertSame( 200, $this->consegna_come( $this->pubblicatore, (int) DocumentiAtto::principale( $scaduto ) ), 'Chi pubblica riceve il documento dello scaduto.' );
+	}
+
+	/**
+	 * Le voci in cima all'elenco degli atti, con il loro numero, come le stampa WordPress all'utente indicato.
+	 *
+	 * @param int $utente Utente.
+	 * @return array<string, string> Numero per voce.
+	 */
+	private function voci_dell_elenco( int $utente ): array {
+		return $this->come(
+			$utente,
+			static function () {
+				set_current_screen( 'edit-' . TIPO );
+
+				try {
+					// La schermata degli atti prepara gli stati disponibili prima di stampare le voci.
+					$GLOBALS['avail_post_stati'] = wp_edit_posts_query( array( 'post_type' => TIPO ) ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- prova: la variabile che la schermata degli atti prepara.
+
+					$tabella = _get_list_table( 'WP_Posts_List_Table', array( 'screen' => 'edit-' . TIPO ) );
+
+					ob_start();
+					$tabella->views();
+					$html = (string) ob_get_clean();
+				} finally {
+					set_current_screen( 'front' );
+					$_GET = array();
+				}
+
+				preg_match_all( "/<li class='([a-z_-]+)'>.*?<span class=\"count\">\\(([^)]*)\\)<\\/span>/s", $html, $trovate, PREG_SET_ORDER );
+
+				$voci = array();
+
+				foreach ( $trovate as $voce ) {
+					$voci[ $voce[1] ] = $voce[2];
+				}
+
+				return $voci;
+			}
+		);
+	}
+
+	/**
+	 * A-371: i numeri in cima all'elenco degli atti non contano gli scaduti per chi redige soltanto.
+	 *
+	 * Al 10 ottobre 2041: un atto scaduto e portato a "Pubblicazione conclusa"
+	 * dal compito, di un altro redattore; uno scaduto ancora pubblicato, uno in
+	 * corso e una bozza di chi redige; una bozza di chi pubblica. L'elenco di chi
+	 * redige mostra tre atti, e i numeri dicono tre: pubblicati 1, bozze 2,
+	 * miei 2, nessuna voce per la pubblicazione conclusa. Chi pubblica e
+	 * l'amministratore vedono e contano tutto.
+	 */
+	public function test_a371_i_numeri_non_contano_gli_scaduti_a_chi_redige(): void {
+		$concluso = $this->pubblicato_il( '2041-09-01 09:30:00', 'Atto concluso' );
+
+		$this->fissa_orologi( '2041-09-20 09:00:00' );
+
+		$compito = $this->come(
+			0,
+			static function () {
+				return conformita_core_esegui_compito_scadenza();
+			}
+		);
+
+		$this->assertIsArray( $compito, is_wp_error( $compito ) ? $compito->get_error_message() : 'Precondizione: il compito.' );
+		$this->assertSame( ChiusuraPubblicazione::CONCLUSO, get_post_status( $concluso ), 'Precondizione: il primo atto e\' concluso.' );
+
+		$scaduto = $this->pubblicato_il( '2041-09-20 09:30:00', 'Atto scaduto ancora pubblicato' );
+		$attuale = $this->pubblicato_il( '2041-10-01 09:30:00', 'Atto in corso' );
+		$bozza   = $this->atto_completo();
+		$altrui  = $this->atto_completo( 'normativo', array( 'post_author' => $this->pubblicatore ) );
+
+		$this->fissa_orologi( '2041-10-10 10:00:00' );
+
+		$this->assertTrue( conformita_core_scaduto( $scaduto ), 'Precondizione: il secondo e\' scaduto.' );
+		$this->assertSame( 'publish', get_post_status( $scaduto ), 'Precondizione: e risulta ancora pubblicato.' );
+		$this->assertFalse( conformita_core_scaduto( $attuale ), 'Precondizione: il terzo e\' in corso.' );
+
+		$redattore = self::factory()->user->create( array( 'role' => RUOLO_REDATTORE ) );
+
+		$this->scavalca_barriera(
+			static function () use ( $scaduto, $attuale, $bozza, $redattore ) {
+				global $wpdb;
+
+				// Il concluso resta dell'altro redattore: uno scaduto di un altro autore non tocca "Miei".
+				foreach ( array( $scaduto, $attuale, $bozza ) as $id ) {
+					$wpdb->update( $wpdb->posts, array( 'post_author' => $redattore ), array( 'ID' => $id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- prova: gli atti di chi ha il ruolo del redattore.
+					clean_post_cache( $id );
+				}
+			}
+		);
+
+		$visibili = array( $attuale, $bozza, $altrui );
+		sort( $visibili );
+
+		$this->assertSame( $visibili, $this->elenco( $redattore ), 'Precondizione: l\'elenco di chi redige mostra tre atti.' );
+
+		$attese = array(
+			'all'     => '3',
+			'mine'    => '2',
+			'publish' => '1',
+			'draft'   => '2',
+		);
+
+		$this->assertSame( $attese, $this->voci_dell_elenco( $redattore ), 'Chi redige: i numeri contano gli atti che vede, nessuna voce per la pubblicazione conclusa.' );
+
+		$this->assertSame( $visibili, $this->elenco( $this->redattore ), 'Precondizione: chi redige nell\'insieme a mano vede gli stessi atti.' );
+		$this->assertArrayNotHasKey( ChiusuraPubblicazione::CONCLUSO, $this->voci_dell_elenco( $this->redattore ), 'Chi redige nell\'insieme a mano: nessuna voce per la pubblicazione conclusa.' );
+		$this->assertSame( '1', $this->voci_dell_elenco( $this->redattore )['publish'] ?? null, 'E un solo pubblicato.' );
+		$this->assertArrayNotHasKey( 'mine', $this->voci_dell_elenco( $this->redattore ), 'Il suo solo atto e\' il concluso: niente voce "Miei", che WordPress darebbe con 1.' );
+
+		foreach ( array(
+			'chi pubblica'   => $this->pubblicatore,
+			'amministratore' => $this->amministratore,
+		) as $chi => $utente ) {
+			$voci = $this->voci_dell_elenco( $utente );
+
+			$this->assertSame( '5', $voci['all'] ?? null, $chi . ': conta tutti gli atti.' );
+			$this->assertSame( '2', $voci['publish'] ?? null, $chi . ': anche lo scaduto pubblicato.' );
+			$this->assertSame( '1', $voci[ ChiusuraPubblicazione::CONCLUSO ] ?? null, $chi . ': e il concluso.' );
+		}
+
+		$this->assertSame( 2, (int) wp_count_posts( TIPO )->publish, 'Fuori dall\'elenco degli atti i numeri di WordPress non cambiano.' );
+
+		$this->voci_dell_elenco( $redattore );
+
+		$fuori = $this->come(
+			$redattore,
+			static function () {
+				return (int) wp_count_posts( TIPO, 'readable' )->publish;
+			}
+		);
+
+		$this->assertSame( 2, $fuori, 'Fuori dall\'elenco, per lo stesso utente, i numeri restano quelli di WordPress.' );
+
+		// La lettura che non risponde: prima quella degli scaduti, poi quella degli atti di chi guarda.
+		global $wpdb;
+
+		$letture = array(
+			'scaduti' => 'AS stato, COUNT(1) AS quanti',
+			'miei'    => 'SELECT COUNT(1) FROM ' . $wpdb->posts . ' WHERE post_type = ',
+		);
+
+		foreach ( $letture as $quale => $segno ) {
+			$rompi = static function ( $sql ) use ( $segno ) {
+				return false !== strpos( (string) $sql, $segno ) ? 'SELECT colonna_che_non_esiste FROM tabella_che_non_esiste' : $sql;
+			};
+
+			add_filter( 'query', $rompi );
+			$zitto = $wpdb->suppress_errors( true );
+
+			try {
+				$voci = $this->voci_dell_elenco( $redattore );
+			} finally {
+				$wpdb->suppress_errors( $zitto );
+				remove_filter( 'query', $rompi );
+			}
+
+			$this->assertArrayNotHasKey( 'mine', $voci, $quale . ' che non risponde: niente voce "Miei".' );
+
+			if ( 'scaduti' === $quale ) {
+				$this->assertArrayNotHasKey( 'publish', $voci, 'Gli scaduti che non si leggono: nessun numero dei pubblicati, mai quello pieno.' );
+				$this->assertArrayNotHasKey( ChiusuraPubblicazione::CONCLUSO, $voci, 'Ne\' quello dei conclusi.' );
+				$this->assertSame( '2', $voci['draft'] ?? null, 'Le bozze, che non scadono, restano contate.' );
+				$this->assertSame( '2', $voci['all'] ?? null, 'E "Tutti" conta solo quelle.' );
+			} else {
+				$this->assertSame( '1', $voci['publish'] ?? null, 'Gli altri numeri restano giusti.' );
+			}
+		}
+
+		$this->assertSame( $attese, $this->voci_dell_elenco( $redattore ), 'Controllo positivo: con le letture che rispondono, i numeri tornano.' );
 	}
 }

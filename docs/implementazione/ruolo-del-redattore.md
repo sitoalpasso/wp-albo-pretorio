@@ -41,6 +41,7 @@ versione, e A-292 prova che il documento dello scaduto non arriva a chi redige s
 | `includes/class-permessi.php` | i ruoli propri diventano due; prima si controllano tutti per un omonimo di altri, poi si creano quelli mancanti, ciascuno con la verifica del marcatore; `azzera()` toglie anche il redattore |
 | `includes/class-installazione.php` | la nascita del redattore si esclude a chi aggiorna da 0.8.0-alpha in poi, come i permessi che arrivano una volta sola |
 | `includes/class-scaduti-riservati.php` | lo scaduto in amministrazione: `map_meta_cap` per l'atto e i suoi documenti, `posts_where` per l'elenco degli atti |
+| `includes/class-scaduti-riservati.php`, `albo-pretorio-pa.php` (10 novembre 2026) | i numeri in cima all'elenco degli atti senza gli scaduti: `wp_count_posts` e la voce "Miei" (`views_edit-` del tipo) |
 | `tests/RuoloRedattoreTest.php`, `tests/ScadutiRiservatiTest.php`, `tests/ambiente-albo.php` | le prove e la pulizia del secondo ruolo; in `tests/DefissioneTest.php` A-239 prende atto che chi redige soltanto non apre più l'atto tolto dall'albo |
 
 ## Modi di guasto previsti
@@ -57,8 +58,39 @@ versione, e A-292 prova che il documento dello scaduto non arriva a chi redige s
 ## Cosa non fa
 
 Non assegna il ruolo a nessuno e non toglie a chi pubblica i permessi di redazione. Non cambia
-l'insieme di chi redige. I conteggi accanto agli stati, in cima all'elenco degli atti,
-contano anche gli scaduti: dicono quanti sono, non quali.
+l'insieme di chi redige.
+
+## I numeri in cima all'elenco (aggiunta del 10 novembre 2026)
+
+Fino a questa aggiunta, chi redige soltanto non vedeva gli scaduti nell'elenco degli atti,
+ma i numeri accanto agli stati, in cima all'elenco, li contavano: "Pubblicati (12)" con tre
+atti in vista, e la voce "Pubblicazione conclusa" con un numero e nessun atto dietro. I numeri
+dicevano quanti erano gli scaduti, non quali. Ora, sulla schermata dell'elenco e per chi non
+vede gli scaduti, i numeri per stato tolgono gli atti la cui fine è passata, con la stessa
+regola dell'elenco (una data di fine guasta vale come passata), e "Tutti" ne segue la
+somma. La voce "Miei", che WordPress conta con una lettura sua senza filtri, si rifà con lo
+stesso conto per l'autore, e c'è con la regola di WordPress: se l'utente ha atti e non sono
+tutti quelli dell'elenco. Chi pubblica e chi consulta vedono e contano tutto, e fuori
+dall'elenco i numeri restano quelli di WordPress. Una lettura che non risponde non vale mai
+come "nessuno scaduto": se non si leggono gli scaduti, i numeri degli stati che possono
+averne valgono zero e quelle voci spariscono, mentre le bozze restano contate; se non si
+legge "Miei", la voce si toglie (rilievo della revisione automatica). Riga A-371.
+
+Rotture volute:
+
+| Guasto introdotto | Visto da |
+|---|---|
+| Numeri per stato non filtrati | A-371 |
+| Voce "Miei" non rifatta | A-371 |
+| "Miei" con gli scaduti dell'autore | A-371 |
+| "Miei" con gli scaduti di tutti gli autori | A-371 |
+| "Miei" tenuta a zero | A-371 |
+| "Miei" in fondo alle voci invece che dopo "Tutti" | A-371 |
+| Numeri tolti anche a chi pubblica | A-371 |
+| La lettura degli scaduti che non risponde presa per "nessuno scaduto" | A-371 |
+| I numeri pieni lasciati quando la lettura degli scaduti non risponde | A-371 |
+| "Miei" tenuta quando la sua lettura non risponde | nessuna: a lettura fallita WordPress da' nullo, che vale zero, e la voce si toglie comunque |
+| L'oggetto dei numeri modificato invece che copiato | nessuna: la memoria di WordPress restituisce già una copia; la copia resta come difesa |
 
 ## Come si prova su un'installazione reale
 
