@@ -103,9 +103,10 @@ segnato documento, quello. Negli altri casi nessuno: tutti allegati, segnalato.
 
 ## Cosa non fa
 
-- **Non legge i PDF da una cartella del server**: solo dall'archivio zip del backup. Il
-  backup del solo file SQL non porta nessun atto (tutti hanno il dubbio dei documenti non
-  verificabili). La lettura da cartella è un passo a sé, quando la cartella arriva.
+- **Non legge i PDF da una cartella del server** quando importa da un backup: solo
+  dall'archivio zip. Il backup del solo file SQL non porta nessun atto (tutti hanno il dubbio
+  dei documenti non verificabili). Quando "Albo Pretorio On line" è sullo stesso sito, la sua
+  cartella si legge direttamente: è `importazione-dal-sito.md`.
 - **Non importa da un file caricato**: solo da un backup nella cartella di Albo Pretorio On line,
   perché i blocchi successivi devono rileggere lo stesso file e un caricamento sparisce alla
   fine della richiesta.

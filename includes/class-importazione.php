@@ -361,7 +361,34 @@ final class Importazione {
 	public static function impronta_backup( string $percorso, ?float $scadenza = null ) {
 		$preparate = PreparazioneBackup::preparate( $percorso );
 
+		if ( SorgenteSito::e_sito( $percorso ) ) {
+			$letto = SorgenteSito::leggi( $preparate );
+
+			return is_wp_error( $letto ) ? null : (string) $letto['impronta_sorgente'];
+		}
+
 		return null === $preparate ? LettoreBackup::impronta_file( $percorso, $scadenza ) : $preparate['impronta'];
+	}
+
+	/**
+	 * Legge la sorgente: un backup, o le tabelle e la cartella di questo sito.
+	 *
+	 * Per un backup usa le impronte preparate, se ci sono e il file e' ancora
+	 * quello. Per questo sito le impronte preparate servono sempre: senza, la
+	 * risposta e' l'errore che chiede di rileggere.
+	 *
+	 * @param string     $percorso Backup, o il segno di questo sito.
+	 * @param float|null $scadenza Istante oltre il quale la lettura di un backup si ferma; nullo senza limite.
+	 * @return array<string, mixed>|\WP_Error
+	 */
+	public static function leggi_sorgente( string $percorso, ?float $scadenza = null ) {
+		$preparate = PreparazioneBackup::preparate( $percorso );
+
+		if ( SorgenteSito::e_sito( $percorso ) ) {
+			return SorgenteSito::leggi( $preparate );
+		}
+
+		return LettoreBackup::leggi( $percorso, $scadenza, $preparate );
 	}
 
 	/**
@@ -582,17 +609,26 @@ final class Importazione {
 		}
 
 		$lettura  = SchermataImportazione::scadenza_lettura();
-		$impronta = self::impronta_backup( (string) $stato['percorso'], $lettura );
+		$percorso = (string) $stato['percorso'];
+		$dal_sito = SorgenteSito::e_sito( $percorso );
+
+		// Questo sito si legge una volta sola: l'impronta viene dalla lettura stessa. Un backup si riconosce prima di leggerlo.
+		$letto    = $dal_sito ? self::leggi_sorgente( $percorso, $lettura ) : null;
+		$impronta = $dal_sito ? ( is_wp_error( $letto ) ? null : (string) $letto['impronta_sorgente'] ) : self::impronta_backup( $percorso, $lettura );
 
 		if ( is_wp_error( $impronta ) ) {
 			return $impronta;
 		}
 
 		if ( null === $impronta || ! hash_equals( (string) $stato['impronta'], $impronta ) ) {
-			return new \WP_Error( 'albo_importazione_backup_cambiato', __( 'L\'importazione si e\' fermata: il file del backup non c\'e\' piu\' o e\' cambiato dall\'avvio. Gli atti gia\' importati restano; si interrompe e si riparte dal rapporto.', 'albo-pretorio-pa' ) );
+			return $dal_sito
+				? new \WP_Error( 'albo_importazione_backup_cambiato', __( 'L\'importazione si e\' fermata: le tabelle o la cartella dei documenti di Albo Pretorio On line sono cambiate dall\'avvio, per esempio per un atto pubblicato li\'. Gli atti gia\' importati restano; si interrompe e si riparte dal rapporto, senza doppioni.', 'albo-pretorio-pa' ) )
+				: new \WP_Error( 'albo_importazione_backup_cambiato', __( 'L\'importazione si e\' fermata: il file del backup non c\'e\' piu\' o e\' cambiato dall\'avvio. Gli atti gia\' importati restano; si interrompe e si riparte dal rapporto.', 'albo-pretorio-pa' ) );
 		}
 
-		$letto = LettoreBackup::leggi( (string) $stato['percorso'], $lettura, PreparazioneBackup::preparate( (string) $stato['percorso'] ) );
+		if ( ! $dal_sito ) {
+			$letto = self::leggi_sorgente( $percorso, $lettura );
+		}
 
 		if ( is_wp_error( $letto ) ) {
 			return $letto;
@@ -828,7 +864,7 @@ final class Importazione {
 	 * @return array<string, mixed>|\WP_Error
 	 */
 	public static function rapporto( string $percorso, ?float $scadenza = null ) {
-		$letto = LettoreBackup::leggi( $percorso, $scadenza, PreparazioneBackup::preparate( $percorso ) );
+		$letto = self::leggi_sorgente( $percorso, $scadenza );
 
 		if ( is_wp_error( $letto ) ) {
 			return $letto;
@@ -1430,7 +1466,7 @@ final class Importazione {
 				return new \WP_Error( 'albo_importazione_file', __( 'L\'atto non e\' stato importato: un suo file non e\' nell\'archivio come nel rapporto.', 'albo-pretorio-pa' ) );
 			}
 
-			$temporaneo = self::estrai( $percorso, $nome, $atteso );
+			$temporaneo = SorgenteSito::e_sito( $percorso ) ? SorgenteSito::copia( $nome, $atteso ) : self::estrai( $percorso, $nome, $atteso );
 
 			if ( is_wp_error( $temporaneo ) ) {
 				return $temporaneo;

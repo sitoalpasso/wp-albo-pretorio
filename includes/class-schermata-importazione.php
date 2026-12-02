@@ -242,6 +242,41 @@ final class SchermataImportazione {
 	}
 
 	/**
+	 * Vero se il nome scelto nel modulo e' una sorgente che si puo' leggere:
+	 * un backup della cartella, o Albo Pretorio On line di questo sito.
+	 *
+	 * @param string $nome Nome scelto.
+	 * @return bool
+	 */
+	private static function scelta_valida( string $nome ): bool {
+		if ( SorgenteSito::NOME === $nome ) {
+			return SorgenteSito::presente();
+		}
+
+		return '' !== $nome && array_key_exists( $nome, self::presenti() );
+	}
+
+	/**
+	 * Il percorso della sorgente scelta: il backup nella cartella, o il segno di questo sito.
+	 *
+	 * @param string $nome Nome scelto, gia' controllato.
+	 * @return string
+	 */
+	private static function percorso_di( string $nome ): string {
+		return SorgenteSito::NOME === $nome ? SorgenteSito::PERCORSO : self::cartella() . '/' . $nome;
+	}
+
+	/**
+	 * Come si chiama la sorgente scelta nei testi della schermata.
+	 *
+	 * @param string $nome Nome scelto.
+	 * @return string
+	 */
+	private static function etichetta( string $nome ): string {
+		return SorgenteSito::NOME === $nome ? __( 'Albo Pretorio On line di questo sito (tabelle e cartella dei documenti)', 'albo-pretorio-pa' ) : $nome;
+	}
+
+	/**
 	 * Il rapporto chiesto dall'invio, o il motivo per cui non c'e'.
 	 *
 	 * Il gettone e i permessi si controllano qui, non solo nella schermata.
@@ -293,13 +328,13 @@ final class SchermataImportazione {
 				return new \WP_Error( 'albo_importazione_nessuno', __( 'Scegliere un backup dalla cartella o caricarne uno.', 'albo-pretorio-pa' ) );
 			}
 
-			if ( ! array_key_exists( $nome, self::presenti() ) ) {
+			if ( ! self::scelta_valida( $nome ) ) {
 				return new \WP_Error( 'albo_importazione_nessuno', __( 'Il backup scelto non e\' fra quelli presenti nella cartella.', 'albo-pretorio-pa' ) );
 			}
 
-			$percorso = self::cartella() . '/' . $nome;
+			$percorso = self::percorso_di( $nome );
 
-			// Un backup della cartella si prepara una volta: le impronte calcolate a blocchi servono poi al rapporto, all'avvio e ai blocchi.
+			// Un backup della cartella, o la cartella dei documenti di questo sito, si prepara una volta: le impronte calcolate a blocchi servono poi al rapporto, all'avvio e ai blocchi.
 			$preparazione = PreparazioneBackup::prepara( $percorso, self::scadenza_preparazione() );
 
 			if ( is_wp_error( $preparazione ) ) {
@@ -311,7 +346,7 @@ final class SchermataImportazione {
 			}
 		}
 
-		$letto = LettoreBackup::leggi( $percorso, self::scadenza_lettura(), PreparazioneBackup::preparate( $percorso ) );
+		$letto = Importazione::leggi_sorgente( $percorso, self::scadenza_lettura() );
 
 		if ( is_wp_error( $letto ) ) {
 			return $letto;
@@ -341,7 +376,7 @@ final class SchermataImportazione {
 
 		$nome = isset( $invio[ self::CAMPO_PRESENTE ] ) && is_string( $invio[ self::CAMPO_PRESENTE ] ) ? wp_unslash( $invio[ self::CAMPO_PRESENTE ] ) : '';
 
-		return '' !== $nome && array_key_exists( $nome, self::presenti() ) ? $nome : null;
+		return self::scelta_valida( $nome ) ? $nome : null;
 	}
 
 	/**
@@ -392,8 +427,8 @@ final class SchermataImportazione {
 		);
 
 		$stato = Importazione::avvia(
-			self::cartella() . '/' . $nome,
-			$nome,
+			self::percorso_di( $nome ),
+			self::etichetta( $nome ),
 			$attese,
 			! empty( $invio[ self::CAMPO_CONFERMA ] ),
 			! empty( $invio[ self::CAMPO_CONFERMA_VISIBILI ] )
@@ -607,7 +642,7 @@ final class SchermataImportazione {
 		$senza    = Importazione::selezione( $rapporto, false );
 		$con      = Importazione::selezione( $rapporto, true );
 		$visibili = $con['in_vista'];
-		$impronta = Importazione::impronta_backup( self::cartella() . '/' . $nome, self::scadenza_lettura() );
+		$impronta = Importazione::impronta_backup( self::percorso_di( $nome ), self::scadenza_lettura() );
 
 		if ( is_wp_error( $impronta ) ) {
 			printf( '<p class="albo-pretorio-tempo">%s</p>', esc_html( $impronta->get_error_message() ) );
@@ -653,7 +688,7 @@ final class SchermataImportazione {
 				sprintf(
 					/* translators: %s: nome del backup. */
 					__( 'Confermo l\'importazione degli atti del backup %s. Gli atti importati non si tolgono con un clic: restano in questo albo con il loro numero e la loro voce di registro.', 'albo-pretorio-pa' ),
-					$nome
+					self::etichetta( $nome )
 				)
 			)
 		);
@@ -843,11 +878,19 @@ final class SchermataImportazione {
 	 */
 	private static function modulo(): void {
 		$presenti = self::presenti();
+		$sito     = SorgenteSito::presente();
 
 		echo '<form method="post" enctype="multipart/form-data" action="' . esc_url( self::indirizzo() ) . '">';
 		wp_nonce_field( self::AZIONE, self::CAMPO_GETTONE, false );
 
-		if ( array() === $presenti ) {
+		if ( $sito ) {
+			printf(
+				'<p class="albo-pretorio-dal-sito">%s</p>',
+				esc_html__( 'Albo Pretorio On line e\' installato anche su questo sito: si puo\' leggere direttamente, senza backup, scegliendo la sua voce qui sotto. Si leggono le sue tabelle nella banca dati e i documenti nella sua cartella, senza cambiare niente. Mentre si importa non si pubblica su Albo Pretorio On line: se le sue tabelle o la cartella cambiano, l\'importazione si ferma e si riparte dal rapporto, senza doppioni.', 'albo-pretorio-pa' )
+			);
+		}
+
+		if ( array() === $presenti && ! $sito ) {
 			printf(
 				'<p>%s</p>',
 				esc_html(
@@ -861,6 +904,10 @@ final class SchermataImportazione {
 		} else {
 			printf( '<p><label for="%1$s">%2$s</label><br /><select id="%1$s" name="%1$s">', esc_attr( self::CAMPO_PRESENTE ), esc_html__( 'Backup presenti nella cartella di Albo Pretorio On line', 'albo-pretorio-pa' ) );
 			printf( '<option value="">%s</option>', esc_html__( 'Nessuno', 'albo-pretorio-pa' ) );
+
+			if ( $sito ) {
+				printf( '<option value="%1$s">%2$s</option>', esc_attr( SorgenteSito::NOME ), esc_html( self::etichetta( SorgenteSito::NOME ) ) );
+			}
 
 			foreach ( $presenti as $nome => $dati ) {
 				printf(
@@ -898,7 +945,12 @@ final class SchermataImportazione {
 			(int) $avanzamento['byte_fatti'],
 			(int) $avanzamento['byte'],
 			esc_html(
-				sprintf(
+				SorgenteSito::NOME === $nome ? sprintf(
+					/* translators: 1: file letti, 2: file della cartella. */
+					__( 'Prima del rapporto si calcolano, una volta sola, le impronte dei documenti nella cartella di Albo Pretorio On line, un pezzo per richiesta, e si ricordano per il rapporto e per l\'importazione. Finora: %1$d file su %2$d. Non si e\' scritto nessun atto. Si continua con il pulsante qui sotto finche\' compare il rapporto.', 'albo-pretorio-pa' ),
+					(int) $avanzamento['voci_fatte'],
+					(int) $avanzamento['voci']
+				) : sprintf(
 					/* translators: 1: nome del backup, 2: voci lette, 3: voci dell'archivio, 4: parte dell'archivio letta, 5: dimensione dell'archivio. */
 					__( 'Il backup %1$s e\' grande: prima del rapporto si calcolano, una volta sola, le impronte dei suoi file e dell\'archivio intero, un pezzo per richiesta, e si ricordano per il rapporto e per l\'importazione. Finora: %2$d voci su %3$d, e %4$s su %5$s dell\'archivio. Non si e\' scritto nessun atto. Si continua con il pulsante qui sotto finche\' compare il rapporto.', 'albo-pretorio-pa' ),
 					$nome,

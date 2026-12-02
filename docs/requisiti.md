@@ -363,6 +363,12 @@ transazione che lo porta: fino alla scadenza il pubblico ne vede l'avviso, senza
 come per un atto annullato in questo albo (sotto-decisione 1 di ALBO-22). La scheda è
 `implementazione/importazione-annullati.md`.
 
+Quando "Albo Pretorio On line" è installato **sullo stesso sito**, il backup non serve: le sue
+tabelle e la sua cartella dei documenti si leggono direttamente, in sola lettura, con lo
+stesso rapporto, la stessa conferma e gli stessi controlli (impronte dei documenti,
+numerazione, protezione della cartella, ripresa senza doppioni). La scheda è
+`implementazione/importazione-dal-sito.md`.
+
 Il passaggio non costringe a riscrivere il sito. Spento il plugin precedente, **il suo codice
 breve `[Albo]`, con qualunque attributo, mostra la pagina pubblica di questo albo**, e le
 pagine che lo contengono diventano pagine dell'albo senza toccarle; i due codici minori

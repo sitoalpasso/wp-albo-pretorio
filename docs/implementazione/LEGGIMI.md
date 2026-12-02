@@ -115,6 +115,9 @@ Schede presenti:
   richiesta. Prima la lettura che si ferma con un messaggio (A-347), poi la preparazione che
   calcola le impronte una volta, a blocchi, e le ricorda per il rapporto, l'avvio e i blocchi
   dell'importazione. Righe di collaudo A-364..A-369.
+- [`importazione-dal-sito.md`](importazione-dal-sito.md): l'importazione da "Albo Pretorio
+  On line" installato sullo stesso sito, leggendo direttamente le sue tabelle e la sua
+  cartella dei documenti, senza backup. Righe di collaudo A-372..A-376.
 - [`stati-a-scadenza.md`](stati-a-scadenza.md): il tolto dall'albo e l'annullato dichiarati
   al componente comune come stati a scadenza, così che passata la fine nessuna strada li
   mostri, anche sul tipo aperto da un altro componente. Righe di collaudo A-236 e A-370.

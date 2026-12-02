@@ -10,6 +10,11 @@
  * li riusano finche' il file resta quello: lo dice il legame, cioe'
  * dimensione, data di modifica e indice dell'archivio.
  *
+ * La stessa preparazione serve ai documenti di Albo Pretorio On line installato
+ * sullo stesso sito (`SorgenteSito`): li' il legame e' l'elenco della cartella,
+ * con nome, dimensione e data di ogni file, e non c'e' un file intero di cui
+ * calcolare l'impronta.
+ *
  * Le impronte dei file si salvano a pezzi, in piu' impostazioni: una sola
  * impostazione con migliaia di file potrebbe superare il limite di una
  * richiesta alla banca dati dei server piu' vecchi.
@@ -94,7 +99,11 @@ final class PreparazioneBackup {
 	 * @return array{pronta: bool, voci_fatte: int, voci: int, byte_fatti: int, byte: int}|\WP_Error
 	 */
 	public static function prepara( string $percorso, ?float $scadenza ) {
-		$legame = LettoreBackup::legame( $percorso );
+		$legame = self::legame( $percorso );
+
+		if ( null === $legame && SorgenteSito::e_sito( $percorso ) ) {
+			return new \WP_Error( 'albo_importazione_lettura', __( 'Albo Pretorio On line di questo sito non si legge: la cartella dei documenti non si legge.', 'albo-pretorio-pa' ) );
+		}
 
 		if ( null === $legame ) {
 			return array(
@@ -152,7 +161,7 @@ final class PreparazioneBackup {
 				'voci'      => 0,
 				'pezzi'     => 0,
 				'sql'       => array(),
-				'byte'      => (int) filesize( $percorso ),
+				'byte'      => SorgenteSito::e_sito( $percorso ) ? SorgenteSito::byte() : (int) filesize( $percorso ),
 				'letti'     => 0,
 				'conto'     => null,
 				'impronta'  => null,
@@ -165,7 +174,7 @@ final class PreparazioneBackup {
 
 		if ( 'voci' === $stato['fase'] ) {
 			$file   = self::impronte( $stato );
-			$scorse = null === $file ? null : LettoreBackup::prepara_voci( $percorso, $stato['posizione'], $file, $stato['sql'], $scadenza, self::$limiti_di_prova['voci'] );
+			$scorse = null === $file ? null : self::prepara_voci( $percorso, $stato['posizione'], $file, $stato['sql'], $scadenza );
 
 			if ( null === $scorse ) {
 				self::cancella();
@@ -184,8 +193,11 @@ final class PreparazioneBackup {
 				return new \WP_Error(
 					'albo_importazione_tempo',
 					sprintf(
-						/* translators: %s: nome del file nell'archivio. */
-						__( 'Il backup non si prepara: il file %s dell\'archivio, da solo, non si legge nel tempo che il server concede a una richiesta. Non si e\' scritto nessun atto, e quanto preparato finora resta. Va alzato il tempo massimo di esecuzione di PHP (max_execution_time) di questo sito; poi si riprova.', 'albo-pretorio-pa' ),
+						SorgenteSito::e_sito( $percorso )
+							/* translators: %s: nome del file nella cartella. */
+							? __( 'I documenti non si preparano: il file %s della cartella, da solo, non si legge nel tempo che il server concede a una richiesta. Non si e\' scritto nessun atto, e quanto preparato finora resta. Va alzato il tempo massimo di esecuzione di PHP (max_execution_time) di questo sito; poi si riprova.', 'albo-pretorio-pa' )
+							/* translators: %s: nome del file nell'archivio. */
+							: __( 'Il backup non si prepara: il file %s dell\'archivio, da solo, non si legge nel tempo che il server concede a una richiesta. Non si e\' scritto nessun atto, e quanto preparato finora resta. Va alzato il tempo massimo di esecuzione di PHP (max_execution_time) di questo sito; poi si riprova.', 'albo-pretorio-pa' ),
 						$scorse['a_meta']
 					)
 				);
@@ -208,7 +220,17 @@ final class PreparazioneBackup {
 			$stato['voci']      = count( $scorse['file'] );
 			$stato['sql']       = $scorse['sql'];
 
-			if ( $scorse['finito'] ) {
+			if ( $scorse['finito'] && SorgenteSito::e_sito( $percorso ) ) {
+				// Una cartella non ha un file intero da riconoscere: la riconosce il legame, che si ricontrolla qui, a scorsa finita.
+				if ( ! hash_equals( $legame, (string) SorgenteSito::legame() ) ) {
+					self::cancella();
+
+					return self::avanzamento( null, $percorso );
+				}
+
+				$stato['fase']     = 'pronta';
+				$stato['impronta'] = $legame;
+			} elseif ( $scorse['finito'] ) {
 				$stato['fase'] = 'impronta';
 			}
 
@@ -263,7 +285,7 @@ final class PreparazioneBackup {
 			return null;
 		}
 
-		$legame = LettoreBackup::legame( $percorso );
+		$legame = self::legame( $percorso );
 
 		if ( null === $legame || ! hash_equals( $stato['legame'], $legame ) ) {
 			return null;
@@ -415,7 +437,9 @@ final class PreparazioneBackup {
 	private static function avanzamento( ?array $stato, string $percorso ): array {
 		$voci = 0;
 
-		if ( class_exists( '\ZipArchive' ) ) {
+		if ( SorgenteSito::e_sito( $percorso ) ) {
+			$voci = count( (array) SorgenteSito::elenco() );
+		} elseif ( class_exists( '\ZipArchive' ) ) {
 			$archivio = new \ZipArchive();
 
 			if ( true === $archivio->open( $percorso, \ZipArchive::RDONLY ) ) {
@@ -429,8 +453,36 @@ final class PreparazioneBackup {
 			'voci_fatte' => null === $stato ? 0 : (int) $stato['posizione'],
 			'voci'       => $voci,
 			'byte_fatti' => null === $stato ? 0 : (int) $stato['letti'],
-			'byte'       => null === $stato ? (int) filesize( $percorso ) : (int) $stato['byte'],
+			'byte'       => null === $stato ? ( SorgenteSito::e_sito( $percorso ) ? SorgenteSito::byte() : (int) filesize( $percorso ) ) : (int) $stato['byte'],
 		);
+	}
+
+	/**
+	 * Il legame della sorgente: dell'archivio, o della cartella di questo sito.
+	 *
+	 * @param string $percorso Backup, o il segno di questo sito.
+	 * @return string|null
+	 */
+	private static function legame( string $percorso ): ?string {
+		return SorgenteSito::e_sito( $percorso ) ? SorgenteSito::legame() : LettoreBackup::legame( $percorso );
+	}
+
+	/**
+	 * Un blocco delle voci: dell'archivio, o dei file della cartella di questo sito.
+	 *
+	 * @param string                                                         $percorso Backup, o il segno di questo sito.
+	 * @param int                                                            $da       Prima posizione.
+	 * @param array<string, array{impronta: string, byte: int, indice: int}> $file     File gia' letti.
+	 * @param array<int, array{nome: string, byte: int, indice: int}>        $sql      File SQL gia' trovati.
+	 * @param float|null                                                     $scadenza Istante oltre il quale ci si ferma.
+	 * @return array<string, mixed>|\WP_Error
+	 */
+	private static function prepara_voci( string $percorso, int $da, array $file, array $sql, ?float $scadenza ) {
+		if ( SorgenteSito::e_sito( $percorso ) ) {
+			return SorgenteSito::prepara_voci( $da, $file, $scadenza, self::$limiti_di_prova['voci'] );
+		}
+
+		return LettoreBackup::prepara_voci( $percorso, $da, $file, $sql, $scadenza, self::$limiti_di_prova['voci'] );
 	}
 
 	/**
