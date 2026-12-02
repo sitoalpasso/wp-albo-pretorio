@@ -131,7 +131,12 @@ final class DocumentiAtto {
 			);
 		}
 
-		$allegato = conformita_core_deposita_allegato( $atto_id, $file, array( 'origine' => $origine ) );
+		// Le buste firmate (.p7m) si ammettono solo per questo deposito.
+		$allegato = FileFirmati::durante(
+			static function () use ( $atto_id, $file, $origine ) {
+				return conformita_core_deposita_allegato( $atto_id, $file, array( 'origine' => $origine ) );
+			}
+		);
 
 		if ( is_wp_error( $allegato ) ) {
 			return $allegato;

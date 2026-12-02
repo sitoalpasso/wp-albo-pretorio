@@ -17,6 +17,8 @@ use AlboPretorioPa\Avvio;
 use AlboPretorioPa\DatiAtto;
 use AlboPretorioPa\DocumentiAtto;
 use AlboPretorioPa\Durate;
+use AlboPretorioPa\FileFirmati;
+use AlboPretorioPa\Importazione;
 use AlboPretorioPa\Permessi;
 use AlboPretorioPa\SchedaDocumenti;
 use AlboPretorioPa\TipoAtto;
@@ -783,5 +785,70 @@ class DocumentiAttoTest extends \WP_UnitTestCase {
 		$this->assertStringContainsString( 'un allegato alla volta', $html );
 		$this->assertStringContainsString( 'si salva la bozza', $html );
 		$this->assertStringContainsString( 'il prossimo', $html, 'Dopo il salvataggio il campo serve per il prossimo.' );
+	}
+
+	/**
+	 * Una busta firmata finta: la forma CAdES (sequenza ASN.1 con lunghezza lunga) con dentro un PDF minimo.
+	 *
+	 * @return string
+	 */
+	private static function busta_binaria(): string {
+		$corpo = "\x06\x09\x2a\x86\x48\x86\xf7\x0d\x01\x07\x02" . str_repeat( "\x00", 300 ) . "%PDF-1.4\n%%EOF\n";
+
+		return "\x30\x82" . pack( 'n', strlen( $corpo ) ) . $corpo;
+	}
+
+	/**
+	 * A-381. I documenti firmati .p7m si depositano, binari o in testo; un .p7m che non e' una busta no; la libreria dei media resta com'era.
+	 */
+	public function test_a381_documenti_firmati_p7m(): void {
+		$bozza = $this->atto( 'Atto con documento firmato' );
+
+		$binaria = DocumentiAtto::deposita( $bozza, $this->file_temporaneo( 'delibera.pdf.p7m', self::busta_binaria() ), DocumentiAtto::PRINCIPALE, 'percorso_locale' );
+
+		$this->assertIsInt( $binaria, is_wp_error( $binaria ) ? $binaria->get_error_message() : '' );
+		$this->assertSame( FileFirmati::TIPO, get_post_mime_type( $binaria ) );
+		$this->assertStringEndsWith( '.p7m', (string) get_attached_file( $binaria ) );
+
+		$testo = "-----BEGIN PKCS7-----\n" . chunk_split( base64_encode( self::busta_binaria() ), 64, "\n" ) . "-----END PKCS7-----\n"; // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- prova: la busta in formato testo.
+		$pem   = DocumentiAtto::deposita( $bozza, $this->file_temporaneo( 'allegato.pdf.p7m', $testo ), DocumentiAtto::ULTERIORE, 'percorso_locale' );
+
+		$this->assertIsInt( $pem, is_wp_error( $pem ) ? $pem->get_error_message() : '' );
+
+		$senza = DocumentiAtto::deposita( $bozza, $this->file_temporaneo( 'senza-intestazione.p7m', chunk_split( base64_encode( self::busta_binaria() ), 76, "\r\n" ) ), DocumentiAtto::ULTERIORE, 'percorso_locale' ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- prova: la busta in formato testo.
+
+		$this->assertIsInt( $senza, is_wp_error( $senza ) ? $senza->get_error_message() : '' );
+
+		// Non una busta: testo qualsiasi, o un testo che comincia con "0".
+		foreach ( array( 'Questo non e\' un documento firmato.', '0123456789 testo qualsiasi', '<html><script>alert(1)</script></html>' ) as $contenuto ) {
+			$prima = $this->fotografia( $bozza );
+			$esito = DocumentiAtto::deposita( $bozza, $this->file_temporaneo( 'finto.p7m', $contenuto ), DocumentiAtto::ULTERIORE, 'percorso_locale' );
+
+			$this->assertWPError( $esito, 'Rifiutato: ' . $contenuto );
+			$this->assertSame( 'conformita_core_tipo_file_non_ammesso', $esito->get_error_code() );
+			$this->assertSame( $prima, $this->fotografia( $bozza ) );
+		}
+
+		// Fuori dal deposito dell'albo l'estensione resta sconosciuta.
+		$this->assertArrayNotHasKey( 'p7m', get_allowed_mime_types() );
+		$this->assertFalse( has_filter( 'wp_check_filetype_and_ext', array( FileFirmati::class, 'controllo' ) ) );
+	}
+
+	/**
+	 * A-382. Un file rifiutato per il tipo: la spiegazione dice se manca l'estensione o se il contenuto non e' quello del nome.
+	 */
+	public function test_a382_tipo_rifiutato_spiegato(): void {
+		$html = $this->file_temporaneo( '47374-20151223192655.pdf', '<html><body>Pagina, non un PDF</body></html>' );
+
+		$spiegato = Importazione::spiega_tipo( '47374-20151223192655.pdf', $html['tmp_name'] );
+
+		$this->assertStringContainsString( 'application/pdf', $spiegato );
+		$this->assertStringContainsString( 'text/html', $spiegato );
+		$this->assertStringContainsString( '47374-20151223192655.pdf', $spiegato );
+
+		$programma = $this->file_temporaneo( 'programma.exe', 'MZ' );
+
+		$this->assertStringContainsString( '.exe', Importazione::spiega_tipo( 'programma.exe', $programma['tmp_name'] ) );
+		$this->assertStringContainsString( 'nessuna', Importazione::spiega_tipo( 'senza-estensione', $programma['tmp_name'] ) );
 	}
 }

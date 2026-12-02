@@ -1493,6 +1493,58 @@ final class Importazione {
 	}
 
 	/**
+	 * Perche' il tipo di un file e' stato rifiutato, detto con il suo contenuto.
+	 *
+	 * WordPress ammette un file se l'estensione e' fra quelle del sito e se il
+	 * contenuto e' davvero di quel tipo. Il messaggio del deposito dice solo
+	 * che il tipo non e' ammesso; qui si dice quale delle due cose manca.
+	 *
+	 * @param string $nome       Nome del file.
+	 * @param string $temporaneo File temporaneo con il contenuto.
+	 * @return string
+	 */
+	public static function spiega_tipo( string $nome, string $temporaneo ): string {
+		$estensione = strtolower( (string) pathinfo( $nome, PATHINFO_EXTENSION ) );
+		$atteso     = FileFirmati::durante(
+			static function () use ( $nome ) {
+				return wp_check_filetype( $nome );
+			}
+		);
+		$contenuto  = '';
+
+		if ( extension_loaded( 'fileinfo' ) && is_readable( $temporaneo ) ) {
+			$lettore   = finfo_open( FILEINFO_MIME_TYPE );
+			$contenuto = false === $lettore ? '' : (string) finfo_file( $lettore, $temporaneo );
+
+			if ( false !== $lettore ) {
+				finfo_close( $lettore );
+			}
+		}
+
+		if ( '' === $estensione || empty( $atteso['type'] ) ) {
+			return sprintf(
+				/* translators: 1: nome del file, 2: estensione. */
+				__( 'Il file %1$s ha un\'estensione (%2$s) che questo sito non accetta per i documenti.', 'albo-pretorio-pa' ),
+				$nome,
+				'' === $estensione ? __( 'nessuna', 'albo-pretorio-pa' ) : '.' . $estensione
+			);
+		}
+
+		if ( '' === $contenuto ) {
+			return '';
+		}
+
+		return sprintf(
+			/* translators: 1: nome del file, 2: estensione, 3: tipo atteso, 4: tipo letto dal contenuto. */
+			__( 'Il file %1$s si chiama .%2$s, ma il suo contenuto non e\' di quel tipo: ci si aspetta %3$s e il contenuto risulta %4$s. Va controllato il file nel vecchio albo.', 'albo-pretorio-pa' ),
+			$nome,
+			$estensione,
+			(string) $atteso['type'],
+			$contenuto
+		);
+	}
+
+	/**
 	 * Deposita i documenti dell'atto, copiati dall'archivio e ricontrollati con l'impronta.
 	 *
 	 * @param int                  $atto_id  Bozza.
@@ -1536,7 +1588,8 @@ final class Importazione {
 				return $temporaneo;
 			}
 
-			$ruolo = $posizione === $principale ? DocumentiAtto::PRINCIPALE : DocumentiAtto::ULTERIORE;
+			$ruolo    = $posizione === $principale ? DocumentiAtto::PRINCIPALE : DocumentiAtto::ULTERIORE;
+			$diagnosi = null;
 
 			try {
 				$allegato = DocumentiAtto::deposita(
@@ -1552,6 +1605,11 @@ final class Importazione {
 					'percorso_locale',
 					true
 				);
+
+				// Un tipo rifiutato si spiega leggendo il contenuto, finche' il file temporaneo c'e'.
+				if ( is_wp_error( $allegato ) && 'conformita_core_tipo_file_non_ammesso' === $allegato->get_error_code() ) {
+					$diagnosi = self::spiega_tipo( wp_basename( $nome ), $temporaneo );
+				}
 			} finally {
 				if ( file_exists( $temporaneo ) ) {
 					wp_delete_file( $temporaneo );
@@ -1564,7 +1622,7 @@ final class Importazione {
 					sprintf(
 						/* translators: %s: motivo del meccanismo comune. */
 						__( 'L\'atto non e\' stato importato: un documento non si e\' depositato. %s', 'albo-pretorio-pa' ),
-						$allegato->get_error_message()
+						trim( $allegato->get_error_message() . ' ' . (string) $diagnosi )
 					)
 				);
 			}

@@ -128,3 +128,6 @@ Schede presenti:
   nella schermata dell'importazione, con l'ultimo esito, i passi veri e il pulsante "Rifai la
   verifica"; il messaggio dell'avvio non manda più a una schermata che non esiste. Riga di
   collaudo A-379.
+- [`documenti-firmati.md`](documenti-firmati.md): i documenti firmati `.p7m` ammessi nel
+  deposito dei documenti dell'atto, solo per l'albo; il rifiuto per tipo spiegato
+  nell'importazione. Righe di collaudo A-381 e A-382.

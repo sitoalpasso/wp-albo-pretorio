@@ -4383,4 +4383,33 @@ class ImportazioneVeraTest extends \WP_UnitTestCase {
 		$this->assertSame( 'Delibera con lo spazio in fondo', get_post( $importati['1']['id'] )->post_title );
 		$this->assertSame( 'Determina  con  spazi  interni', get_post( $importati['3']['id'] )->post_title );
 	}
+
+	/**
+	 * A-382. Nell'importazione, un ".pdf" che dentro e' una pagina web non entra, e il motivo dice il tipo atteso e quello letto.
+	 */
+	public function test_a382_pdf_che_non_e_un_pdf(): void {
+		$html     = '<html><body>Pagina salvata al posto del documento</body></html>';
+		$allegati = $this->allegati_di_prova();
+
+		foreach ( $allegati as $indice => $allegato ) {
+			if ( 6 === (int) $allegato['IdAllegato'] ) {
+				$allegati[ $indice ]['Impronta'] = hash( 'sha256', $html );
+			}
+		}
+
+		$percorso = $this->backup_nella_cartella( null, $allegati );
+		$archivio = new \ZipArchive();
+
+		$this->assertTrue( $archivio->open( $percorso ) );
+		$archivio->addFromString( 'breve-14.pdf', $html );
+		$archivio->close();
+
+		$stato   = $this->importa_tutto( $percorso );
+		$falliti = array_column( $stato['non_riusciti'], 'testo', 'numero' );
+
+		$this->assertArrayHasKey( '14/2041', $falliti, 'L\'atto con il falso PDF non entra.' );
+		$this->assertStringContainsString( 'breve-14.pdf', $falliti['14/2041'] );
+		$this->assertStringContainsString( 'application/pdf', $falliti['14/2041'], 'Il tipo atteso dal nome.' );
+		$this->assertStringContainsString( 'text/html', $falliti['14/2041'], 'Il tipo letto dal contenuto.' );
+	}
 }

@@ -1164,8 +1164,21 @@ class ScadutiInvisibiliTest extends \WP_UnitTestCase {
 					$definizioni[] = $nome . ': define';
 				}
 
-				if ( ( T_STRING === $gettone[0] && in_array( strtolower( $gettone[1] ), $rimozioni, true ) )
-					|| ( T_CONSTANT_ENCAPSED_STRING === $gettone[0] && in_array( strtolower( substr( $gettone[1], 1, -1 ) ), array_merge( $rimozioni, array( 'wp_filter' ) ), true ) )
+				if ( T_STRING === $gettone[0] && in_array( strtolower( $gettone[1] ), $rimozioni, true ) ) {
+					// La chiamata intera, con aggancio e funzione: una rimozione si autorizza per quello che stacca.
+					$profondita = 0;
+					$chiamata   = '';
+					$quanti     = count( $testi );
+					for ( $i = $posto; $i < $quanti; $i++ ) {
+						$chiamata .= $testi[ $i ];
+						if ( '(' === $testi[ $i ] ) {
+							++$profondita;
+						} elseif ( ')' === $testi[ $i ] && 0 === --$profondita ) {
+							break;
+						}
+					}
+					$tolti[] = $nome . ': ' . $chiamata;
+				} elseif ( ( T_CONSTANT_ENCAPSED_STRING === $gettone[0] && in_array( strtolower( substr( $gettone[1], 1, -1 ) ), array_merge( $rimozioni, array( 'wp_filter' ) ), true ) )
 					|| ( T_VARIABLE === $gettone[0] && '$wp_filter' === $gettone[1] ) ) {
 					$tolti[] = $nome . ': ' . $gettone[1];
 				}
@@ -1242,7 +1255,11 @@ class ScadutiInvisibiliTest extends \WP_UnitTestCase {
 			'Sentinella: nessun nome di opzione, filtro o dato parla di scaduti, storico, oblio, archivio o visibilita\'.'
 		);
 		$this->assertSame(
-			array(),
+			array(
+				// I due agganci propri delle buste firmate (.p7m), accesi solo durante il deposito di un documento dell'albo e spenti subito dopo.
+				"includes/class-file-firmati.php: remove_filter('upload_mimes',array(self::class,'tipi'))",
+				"includes/class-file-firmati.php: remove_filter('wp_check_filetype_and_ext',array(self::class,'controllo'),10)",
+			),
 			$tolti,
 			'Sentinella: l\'albo non stacca agganci, ne\' quelli del meccanismo comune ne\' altri; ogni rimozione futura va autorizzata qui, una per una.'
 		);

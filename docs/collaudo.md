@@ -1184,6 +1184,16 @@ Stesso prefisso `A-`. ALBO-35. Scheda [`importazione-vera.md`](implementazione/i
 |---|---|---|---|
 | A-380 | fatto | **Spazi a inizio e fine dell'oggetto**: un atto con spazio e tabulazione in fondo, uno con spazio e a capo all'inizio e spazi doppi nel mezzo | il rapporto a secco mostra gli oggetti senza gli spazi esterni e con quelli interni; l'importazione porta tutti gli atti senza non riusciti, e il titolo salvato è identico all'oggetto del rapporto |
 
+## Documenti firmati
+
+Stesso prefisso `A-`. Scheda [`documenti-firmati.md`](implementazione/documenti-firmati.md).
+Provata in `tests/DocumentiAttoTest.php`.
+
+| Riga | Stato | Prova | Atteso |
+|---|---|---|---|
+| A-381 | fatto | **Buste .p7m**: una binaria (sequenza ASN.1 con lunghezza lunga), una in testo con intestazione PEM, una in testo senza; poi tre `.p7m` che non sono buste (testo, testo che comincia con "0", HTML) | le tre buste si depositano, la prima con tipo `application/pkcs7-mime` e file `.p7m`; le altre tre sono rifiutate con `conformita_core_tipo_file_non_ammesso` senza lasciare niente. Fuori dal deposito `p7m` non è fra i tipi ammessi del sito e il filtro del controllo non c'è |
+| A-382 | fatto | **Rifiuto per tipo spiegato**: un `.pdf` che contiene una pagina web; un `.exe`; un file senza estensione | la spiegazione nomina il file, il tipo atteso `application/pdf` e quello letto `text/html`; per il `.exe` l'estensione non accettata; senza estensione "nessuna". In un'importazione vera, con il file di un atto sostituito da una pagina web con lo stesso nome `.pdf` e l'impronta giusta, l'atto 14/2041 non entra e il suo motivo fra i non riusciti nomina il file, `application/pdf` e `text/html` (in `tests/ImportazioneVeraTest.php`) |
+
 ## Collaudo congiunto con la trasparenza
 
 Con entrambi i plugin attivi sullo stesso sito: le pagine dell'albo hanno noindex e sono

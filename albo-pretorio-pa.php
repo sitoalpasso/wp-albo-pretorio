@@ -225,6 +225,7 @@ require_once __DIR__ . '/includes/class-schermata-dati-procedimento.php';
 require_once __DIR__ . '/includes/class-amministrazioni-ospitate.php';
 require_once __DIR__ . '/includes/class-schermata-amministrazioni-ospitate.php';
 require_once __DIR__ . '/includes/class-scheda-atto.php';
+require_once __DIR__ . '/includes/class-file-firmati.php';
 require_once __DIR__ . '/includes/class-documenti-atto.php';
 require_once __DIR__ . '/includes/class-scaduti-riservati.php';
 require_once __DIR__ . '/includes/class-indizi-accessibilita.php';
