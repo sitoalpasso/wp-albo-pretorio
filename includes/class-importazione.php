@@ -68,6 +68,33 @@ final class Importazione {
 	const SECONDI_PER_BLOCCO = 20;
 
 	/**
+	 * I secondi che "Interrompi" aspetta il turno, se un blocco sta lavorando.
+	 *
+	 * Un blocco non comincia un atto nuovo dopo SECONDI_PER_BLOCCO: chi preme
+	 * "Interrompi" mentre un blocco lavora, anche partito da solo, aspetta che
+	 * finisca invece di ricevere "si riprova fra poco".
+	 *
+	 * @var int
+	 */
+	const ATTESA_INTERRUZIONE = 40;
+
+	/**
+	 * Per le prove: i secondi che "Interrompi" aspetta il turno; nullo per ATTESA_INTERRUZIONE.
+	 *
+	 * @var int|null
+	 */
+	private static ?int $attesa_di_prova = null;
+
+	/**
+	 * Fissa, per le prove, l'attesa del turno di "Interrompi"; nullo torna a quella vera.
+	 *
+	 * @param int|null $secondi Secondi.
+	 */
+	public static function fissa_attesa_interruzione( ?int $secondi ): void {
+		self::$attesa_di_prova = $secondi;
+	}
+
+	/**
 	 * L'origine della durata di un atto importato.
 	 *
 	 * @var string
@@ -662,11 +689,14 @@ final class Importazione {
 			$indice[ (string) $atto['id'] ] = $atto;
 		}
 
-		$fatti  = 0;
-		$totale = count( $stato['selezione'] );
+		$fatti   = 0;
+		$totale  = count( $stato['selezione'] );
+		$falliti = count( (array) ( $stato['non_riusciti'] ?? array() ) );
+		$arresto = 'finita';
 
 		while ( $stato['posizione'] < $totale ) {
 			if ( $fatti >= $massimo || ( $fatti > 0 && microtime( true ) > $scadenza ) ) {
+				$arresto = 'limite';
 				break;
 			}
 
@@ -732,9 +762,22 @@ final class Importazione {
 
 			// Uno stato incerto non si supera da soli: chi importa guarda prima l'atto.
 			if ( $fermo ) {
+				$arresto = 'incerto';
 				break;
 			}
 		}
+
+		/*
+		 * Perche' il blocco si e' fermato, per chi decide se continuare da solo.
+		 * Non si salva: vale per la risposta di questa richiesta. Un blocco
+		 * fermato dal tempo o dal numero di atti, ma con un atto non riuscito
+		 * dentro, non e' un blocco pulito.
+		 */
+		if ( 'limite' === $arresto && count( (array) ( $stato['non_riusciti'] ?? array() ) ) > $falliti ) {
+			$arresto = 'non_riuscito';
+		}
+
+		$stato['arresto'] = $arresto;
 
 		return $stato;
 	}
@@ -847,7 +890,7 @@ final class Importazione {
 			return self::errore_permesso();
 		}
 
-		$turno = self::prendi_turno();
+		$turno = self::prendi_turno( self::$attesa_di_prova ?? self::ATTESA_INTERRUZIONE );
 
 		if ( is_wp_error( $turno ) ) {
 			return $turno;
@@ -1686,12 +1729,13 @@ final class Importazione {
 	}
 
 	/**
-	 * Prende il turno dell'importazione, senza attendere.
+	 * Prende il turno dell'importazione, senza attendere o attendendo i secondi dati.
 	 *
+	 * @param int $attesa Secondi di attesa; zero per non attendere.
 	 * @return true|\WP_Error
 	 */
-	private static function prendi_turno() {
-		if ( ! Lucchetti::prendi( self::nome_turno(), 0 ) ) {
+	private static function prendi_turno( int $attesa = 0 ) {
+		if ( ! Lucchetti::prendi( self::nome_turno(), $attesa ) ) {
 			// Dove la banca dati tiene un lucchetto solo, lo tiene anche ogni altra operazione dell'albo.
 			$testo = Lucchetti::unico()
 				? __( 'Un\'altra operazione dell\'albo e\' in corso in questo momento, per esempio un\'altra richiesta che lavora all\'importazione. Si riprova fra poco.', 'albo-pretorio-pa' )

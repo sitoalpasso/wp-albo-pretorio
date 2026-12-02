@@ -116,7 +116,8 @@ segnato documento, quello. Negli altri casi nessuno: tutti allegati, segnalato.
   dichiarate da chi importa, e poi si rilancia.
 - **Non porta le altre persone collegate, le note e le etichette**: questo albo non ha
   dove metterle (già detto a secco).
-- **Non lavora da solo in sottofondo**: ogni blocco parte da un "Continua" di chi importa.
+- **Non lavora da solo in sottofondo**: ogni blocco parte da un "Continua" di chi importa,
+  o dalla pagina aperta con "Continua da solo" (`continua-da-solo.md`).
 
 ## Permessi, sicurezza, modi di guasto
 

@@ -153,6 +153,22 @@ final class SchermataImportazione {
 	const CAMPO_CONFERMA_VISIBILI = 'albo_pretorio_importazione_conferma_in_vista';
 
 	/**
+	 * Il campo che chiede di continuare da solo, un blocco dopo l'altro.
+	 *
+	 * @var string
+	 */
+	const CAMPO_DA_SOLO = 'albo_pretorio_importazione_da_solo';
+
+	/**
+	 * I millisecondi fra la fine di un blocco e la partenza del successivo, quando si continua da solo.
+	 *
+	 * Lasciano il tempo di leggere a che punto si e' e di premere "Fermati".
+	 *
+	 * @var int
+	 */
+	const PAUSA_DA_SOLO = 2000;
+
+	/**
 	 * I due permessi che aprono la schermata: pubblicare atti e consultare gli scaduti.
 	 *
 	 * Il rapporto mostra gli oggetti di tutti gli atti del backup, scaduti
@@ -550,10 +566,12 @@ final class SchermataImportazione {
 		$esito          = null;
 		$importa        = null;
 		$dalla_cartella = null;
+		$da_solo        = false;
 
 		// phpcs:disable WordPress.Security.NonceVerification.Missing -- i gettoni li verificano da_invio() e importazione_da_invio().
 		if ( isset( $_POST[ self::CAMPO_GETTONE_IMPORTA ] ) ) {
 			$importa = self::importazione_da_invio( $_POST );
+			$da_solo = self::da_solo( $_POST, $importa );
 		} elseif ( isset( $_POST[ self::CAMPO_GETTONE ] ) ) {
 			$esito          = self::da_invio( $_POST, $_FILES );
 			$dalla_cartella = self::nome_dalla_cartella( $_POST, $_FILES );
@@ -573,12 +591,19 @@ final class SchermataImportazione {
 			printf( '<div class="notice notice-error"><p>%s</p></div>', esc_html( $importa->get_error_message() ) );
 		}
 
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- il gettone l'ha verificato importazione_da_invio(), che ha dato l'esito.
+		$fermata = null === $importa ? null : self::fermata_da_solo( $_POST, $importa );
+
+		if ( null !== $fermata ) {
+			printf( '<div class="notice notice-warning albo-pretorio-fermata-da-solo"><p>%s</p></div>', esc_html( $fermata ) );
+		}
+
 		self::stampa_protezione( is_array( $importa ) && isset( $importa['verifica'] ) && is_array( $importa['verifica'] ) ? $importa['verifica'] : null );
 
 		$stato = Importazione::stato();
 
 		if ( null !== $stato ) {
-			self::stampa_importazione( $stato );
+			self::stampa_importazione( $stato, $da_solo );
 		}
 
 		self::modulo();
@@ -596,6 +621,61 @@ final class SchermataImportazione {
 		}
 
 		echo '</div>';
+	}
+
+	/**
+	 * Se la pagina che risponde deve far partire da sola il blocco successivo.
+	 *
+	 * Solo dopo un avvio o un "Continua" riusciti, con la richiesta di
+	 * continuare da soli, e solo se l'importazione e' ancora in corso. Un errore,
+	 * di qualunque tipo, ferma il proseguimento: chi importa legge il messaggio e
+	 * decide. Lo ferma anche un blocco non pulito: deve essersi fermato solo per
+	 * il tempo o per il numero di atti (`arresto` vale `limite`), senza atti
+	 * rimasti in lavorazione. Un atto con esito incerto o non riuscito ferma il
+	 * blocco apposta, e non si supera da soli. L'invio e' gia' stato controllato, gettone compreso, da
+	 * `importazione_da_invio()`, che ha dato l'esito.
+	 *
+	 * @param array<string, mixed>           $invio   Campi inviati.
+	 * @param array<string, mixed>|\WP_Error $importa Esito dell'operazione.
+	 * @return bool
+	 */
+	public static function da_solo( array $invio, $importa ): bool {
+		$operazione = isset( $invio[ self::CAMPO_OPERAZIONE ] ) && is_string( $invio[ self::CAMPO_OPERAZIONE ] ) ? sanitize_key( wp_unslash( $invio[ self::CAMPO_OPERAZIONE ] ) ) : '';
+
+		return is_array( $importa )
+			&& 'in_corso' === ( $importa['stato'] ?? '' )
+			&& 'limite' === ( $importa['arresto'] ?? '' )
+			&& array() === (array) ( $importa['lavorazione'] ?? array() )
+			&& in_array( $operazione, array( 'avvia', 'continua' ), true )
+			&& ! empty( $invio[ self::CAMPO_DA_SOLO ] );
+	}
+
+	/**
+	 * Perche' "Continua da solo" si e' fermato, se era stato chiesto e il blocco non era pulito.
+	 *
+	 * @param array<string, mixed>           $invio   Campi inviati.
+	 * @param array<string, mixed>|\WP_Error $importa Esito dell'operazione.
+	 * @return string|null Il testo da mostrare, o nullo.
+	 */
+	public static function fermata_da_solo( array $invio, $importa ): ?string {
+		if ( empty( $invio[ self::CAMPO_DA_SOLO ] ) || ! is_array( $importa ) || 'in_corso' !== ( $importa['stato'] ?? '' ) || self::da_solo( $invio, $importa ) ) {
+			return null;
+		}
+
+		$ultimo = (array) ( $importa['non_riusciti'] ?? array() );
+		$ultimo = array() === $ultimo ? null : end( $ultimo );
+		$testo  = __( '"Continua da solo" si e\' fermato: un atto non e\' riuscito o ha un esito da controllare. Si guarda l\'atto, poi si riprende con "Continua" o "Continua da solo".', 'albo-pretorio-pa' );
+
+		if ( is_array( $ultimo ) ) {
+			$testo .= ' ' . sprintf(
+				/* translators: 1: numero dell'atto, 2: motivo. */
+				__( 'Ultimo atto non riuscito: %1$s, %2$s', 'albo-pretorio-pa' ),
+				(string) ( $ultimo['numero'] ?? '' ),
+				(string) ( $ultimo['testo'] ?? '' )
+			);
+		}
+
+		return $testo;
 	}
 
 	/**
@@ -803,9 +883,10 @@ final class SchermataImportazione {
 	/**
 	 * L'avanzamento e il rapporto finale dell'importazione in corso o dell'ultima.
 	 *
-	 * @param array<string, mixed> $stato Stato dell'importazione.
+	 * @param array<string, mixed> $stato   Stato dell'importazione.
+	 * @param bool                 $da_solo Se il blocco successivo parte da solo.
 	 */
-	public static function stampa_importazione( array $stato ): void {
+	public static function stampa_importazione( array $stato, bool $da_solo = false ): void {
 		$titoli = array(
 			'in_corso'   => __( 'Importazione in corso', 'albo-pretorio-pa' ),
 			'finita'     => __( 'Ultima importazione: finita', 'albo-pretorio-pa' ),
@@ -860,22 +941,14 @@ final class SchermataImportazione {
 				esc_html(
 					sprintf(
 						/* translators: 1: atti esaminati, 2: atti da esaminare. */
-						__( 'Esaminati %1$d atti su %2$d da portare. Si continua con il pulsante qui sotto: ogni clic porta un blocco di atti.', 'albo-pretorio-pa' ),
+						__( 'Esaminati %1$d atti su %2$d da portare. "Continua" porta un blocco di atti; "Continua da solo" porta un blocco dopo l\'altro senza altri clic, finche\' l\'importazione finisce, si preme "Fermati" o compare un errore. "Interrompi" chiude l\'importazione in qualunque momento, anche mentre un blocco lavora: aspetta che finisca e la chiude.', 'albo-pretorio-pa' ),
 						(int) $stato['posizione'],
 						count( (array) $stato['selezione'] )
 					)
 				)
 			);
 
-			foreach ( array(
-				'continua'   => __( 'Continua', 'albo-pretorio-pa' ),
-				'interrompi' => __( 'Interrompi', 'albo-pretorio-pa' ),
-			) as $operazione => $etichetta ) {
-				echo '<form method="post" style="display:inline-block;margin-right:1em" action="' . esc_url( self::indirizzo() ) . '">';
-				self::campi_importa( $operazione );
-				submit_button( $etichetta, 'continua' === $operazione ? 'primary' : 'secondary', 'submit', false );
-				echo '</form>';
-			}
+			self::pulsanti_importazione( $da_solo );
 		}
 
 		if ( (int) $stato['gia_importati'] > 0 ) {
@@ -912,6 +985,60 @@ final class SchermataImportazione {
 		}
 
 		echo '</div>';
+	}
+
+	/**
+	 * I pulsanti di un'importazione in corso: Continua, Continua da solo, Interrompi.
+	 *
+	 * Quando si continua da solo, la pagina invia da se' il modulo di
+	 * "Continua da solo" dopo una breve pausa, con lo stesso gettone e gli stessi
+	 * controlli di un clic. "Fermati" toglie l'invio programmato; "Interrompi"
+	 * resta sempre premibile. Senza programmi nel browser niente parte da solo:
+	 * restano i pulsanti.
+	 *
+	 * @param bool $da_solo Se il blocco successivo parte da solo.
+	 */
+	private static function pulsanti_importazione( bool $da_solo ): void {
+		echo '<div class="albo-pretorio-pulsanti-importazione">';
+
+		foreach ( array(
+			'continua'   => array( __( 'Continua', 'albo-pretorio-pa' ), 'primary', false ),
+			'da_solo'    => array( __( 'Continua da solo', 'albo-pretorio-pa' ), 'secondary', true ),
+			'interrompi' => array( __( 'Interrompi', 'albo-pretorio-pa' ), 'secondary', false ),
+		) as $chiave => $pulsante ) {
+			$operazione = 'interrompi' === $chiave ? 'interrompi' : 'continua';
+
+			printf( '<form method="post" id="albo-pretorio-importazione-%1$s" style="display:inline-block;margin-right:1em" action="%2$s">', esc_attr( $chiave ), esc_url( self::indirizzo() ) );
+			self::campi_importa( $operazione );
+
+			if ( $pulsante[2] ) {
+				printf( '<input type="hidden" name="%s" value="1" />', esc_attr( self::CAMPO_DA_SOLO ) );
+			}
+
+			submit_button( $pulsante[0], $pulsante[1], 'submit', false );
+			echo '</form>';
+		}
+
+		echo '</div>';
+
+		if ( ! $da_solo ) {
+			return;
+		}
+
+		printf(
+			'<p class="albo-pretorio-da-solo" role="status" data-pausa="%1$d"><span>%2$s</span> <button type="button" class="button" id="albo-pretorio-fermati">%3$s</button></p>',
+			(int) self::PAUSA_DA_SOLO,
+			esc_html__( 'Si continua da solo: il blocco successivo parte fra pochi secondi.', 'albo-pretorio-pa' ),
+			esc_html__( 'Fermati', 'albo-pretorio-pa' )
+		);
+
+		$codice = sprintf(
+			'(function(){var m=document.getElementById("albo-pretorio-importazione-da_solo"),f=document.getElementById("albo-pretorio-fermati"),p=document.querySelector(".albo-pretorio-da-solo span");if(!m||!f){return;}var t=window.setTimeout(function(){HTMLFormElement.prototype.submit.call(m);},%1$d);f.addEventListener("click",function(){window.clearTimeout(t);f.disabled=true;if(p){p.textContent=%2$s;}});document.querySelectorAll(".albo-pretorio-pulsanti-importazione form").forEach(function(x){x.addEventListener("submit",function(){window.clearTimeout(t);});});})();',
+			(int) self::PAUSA_DA_SOLO,
+			wp_json_encode( __( 'Fermato. Si riprende con "Continua" o "Continua da solo".', 'albo-pretorio-pa' ) )
+		);
+
+		wp_print_inline_script_tag( $codice );
 	}
 
 	/**

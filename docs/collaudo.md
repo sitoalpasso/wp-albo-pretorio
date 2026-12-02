@@ -1117,6 +1117,18 @@ gli stessi controlli. Scheda
 | A-375 | fatto | **Solo file dentro la cartella**: l'elenco della cartella; la copia di un collegamento, di nomi con risalite, di un percorso assoluto e di un nome vuoto | l'elenco ha i tre documenti e niente collegamenti, file che cominciano con un punto o `index.php`; ogni copia si rifiuta con `albo_importazione_estrazione`. **Controllo positivo**: un file della cartella si copia identico con la sua impronta, e con un'impronta diversa si rifiuta. In una seconda prova la domanda sulle colonne di una tabella facoltativa fallisce con un errore diverso da "tabella inesistente": la lettura si ferma con `albo_importazione_lettura` che nomina la tabella, nessuna impronta e nessun rapporto; la scelta resta finché la tabella degli atti si legge. **Controllo positivo**: la stessa tabella tolta davvero si salta come nelle versioni vecchie |
 | A-376 | fatto | **Scelta e preparazione**: la schermata senza e con le tabelle del vecchio albo; la lettura con un file per blocco; un file nuovo nella cartella dopo la preparazione | senza tabelle la voce non c'è e la scelta si rifiuta; con le tabelle c'è. La preparazione va avanti un file per richiesta (1 di 3, 2 di 3) e poi c'è il rapporto, senza importazione né atti; le impronte salvate sono quelle dei file. Col file nuovo le impronte non valgono più, il rapporto si rifiuta e la lettura riparte dalla preparazione (1 di 4) |
 
+## Continua da solo
+
+Stesso prefisso `A-`. ALBO-35: l'importazione che va avanti un blocco dopo l'altro senza
+clic, con "Interrompi" sempre disponibile. Scheda
+[`continua-da-solo.md`](implementazione/continua-da-solo.md). Provata in
+`tests/ImportazioneVeraTest.php`.
+
+| Riga | Stato | Prova | Atteso |
+|---|---|---|---|
+| A-377 | fatto | **Continua da solo**: importazione avviata, blocchi di un atto; la pagina dopo un "Continua", dopo un "Continua da solo", con il turno tenuto da un'altra connessione, e da sola fino alla fine | dopo il "Continua" semplice ci sono i tre pulsanti e nessun programma; il modulo di "Continua da solo", e solo quello, porta la richiesta. Dopo "Continua da solo" il blocco è fatto e la pagina programma l'invio dello stesso modulo dopo la pausa, con "Fermati". Con il turno occupato c'è l'errore e nessun programma. La regola parte solo dopo un avvio o un "Continua" riusciti, in corso e chiesti: non senza richiesta, non dopo "Interrompi", non a importazione finita, non dopo un errore. Da soli si arriva alla fine con gli stessi atti di sempre, e l'ultima pagina non ha programma né pulsanti. La regola vuole anche un blocco pulito: fermato per il tempo o il numero di atti, senza atti a metà; non riparte dopo un atto incerto, dopo un atto non riuscito nel blocco, senza l'arresto dichiarato o con un atto in lavorazione. Nella prova degli esiti incerti (A-215) il blocco fermato sull'atto incerto non riparte da solo, e il testo della fermata nomina l'atto |
+| A-378 | fatto | **Interrompi aspetta il blocco**: turno tenuto da un'altra connessione, attesa di prova di 2 secondi | "Continua" risponde subito che un'altra richiesta lavora; "Interrompi" aspetta almeno 2 secondi prima di rispondere lo stesso, e l'importazione resta in corso. Lasciato il turno, "Interrompi" chiude. L'attesa vera, 40 secondi, supera il tempo di un blocco |
+
 ## Pubblicazione conclusa alla scadenza
 
 Stesso prefisso `A-`. ALBO-03 e le due righe di ALBO-22 che aspettavano il compito

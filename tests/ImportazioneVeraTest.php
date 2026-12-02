@@ -162,6 +162,7 @@ class ImportazioneVeraTest extends \WP_UnitTestCase {
 
 		SchermataImportazione::fissa_limite_tempo( null );
 		PreparazioneBackup::fissa_limiti( null, null );
+		Importazione::fissa_attesa_interruzione( null );
 
 		if ( null === $this->inizio_richiesta ) {
 			unset( $_SERVER['REQUEST_TIME_FLOAT'] );
@@ -1161,6 +1162,196 @@ class ImportazioneVeraTest extends \WP_UnitTestCase {
 	}
 
 	/**
+	 * La schermata dopo un invio dell'importazione, come la stampa la pagina.
+	 *
+	 * @param array<string, mixed> $invio Campi inviati.
+	 * @return string
+	 */
+	private function pagina_dopo( array $invio ): string {
+		// Un blocco per pagina porta un atto solo: la richiesta e' arrivata 25 secondi fa, su 40 concessi. Il blocco ha gia' usato i suoi 20, la lettura ha ancora tempo.
+		SchermataImportazione::fissa_limite_tempo( 40 );
+		$_SERVER['REQUEST_TIME_FLOAT'] = microtime( true ) - 25;
+		$_POST                         = $invio;
+
+		try {
+			ob_start();
+			SchermataImportazione::mostra();
+
+			return (string) ob_get_clean();
+		} finally {
+			$_POST = array();
+			$this->fine_richiesta();
+		}
+	}
+
+	/**
+	 * La fine di una richiesta vera, per i lucchetti: la connessione si chiude e la banca dati lascia quello che teneva.
+	 *
+	 * Serve dove la banca dati tiene un lucchetto solo. Le prove girano dentro
+	 * la transazione della suite, e li' il blocco dell'anno non si lascia ma si
+	 * trattiene fino alla fine della connessione (`Repertorio::sblocca_anno()`):
+	 * con un nome solo per tutti i lucchetti, quello trattenuto tiene anche il
+	 * turno dell'importazione. In esercizio l'importazione non lavora dentro la
+	 * transazione di un altro, e ogni richiesta ha la sua connessione.
+	 */
+	private function fine_richiesta(): void {
+		if ( Lucchetti::unico() ) {
+			LucchettoUnico::rilascia_tutti( $GLOBALS['wpdb'] );
+			LucchettoUnico::dimentica_stato();
+		}
+	}
+
+	/**
+	 * A-377. "Continua da solo": la pagina rilancia il blocco dopo, finche' c'e' da fare e niente va storto.
+	 */
+	public function test_a377_continua_da_solo(): void {
+		$percorso = $this->backup_nella_cartella();
+		$da_solo  = array( SchermataImportazione::CAMPO_DA_SOLO => '1' );
+		$segno    = 'id="albo-pretorio-fermati"';
+
+		// L'avvio porta il primo blocco: con due atti per blocco l'importazione resta in corso.
+		$this->assertIsArray(
+			Importazione::avvia(
+				$percorso,
+				'backup.zip',
+				array(
+					'impronta' => hash_file( 'sha256', $percorso ),
+					'atti'     => 6,
+					'in_vista' => 2,
+				),
+				true,
+				false
+			)
+		);
+		$this->assertSame( 'in_corso', Importazione::prosegui( 2, microtime( true ) + 60 )['stato'] );
+
+		// Il "Continua" semplice porta un blocco e lascia i pulsanti, senza partire da solo.
+		$semplice = $this->pagina_dopo( $this->invio( 'continua' ) );
+
+		$this->assertStringNotContainsString( $segno, $semplice );
+		$this->assertStringNotContainsString( '<script', $semplice );
+
+		foreach ( array( 'continua', 'da_solo', 'interrompi' ) as $pulsante ) {
+			$this->assertStringContainsString( 'id="albo-pretorio-importazione-' . $pulsante . '"', $semplice, 'Pulsante: ' . $pulsante );
+		}
+
+		$this->assertMatchesRegularExpression( '/id="albo-pretorio-importazione-da_solo".*?name="' . SchermataImportazione::CAMPO_DA_SOLO . '" value="1".*?<\/form>/s', $semplice, 'Il modulo di "Continua da solo" porta la richiesta.' );
+		$this->assertDoesNotMatchRegularExpression( '/id="albo-pretorio-importazione-continua"[^>]*>(?:(?!<\/form>).)*' . SchermataImportazione::CAMPO_DA_SOLO . '/s', $semplice, 'Il "Continua" semplice no.' );
+
+		// "Continua da solo": la pagina programma l'invio del modulo dopo la pausa, con "Fermati".
+		Importazione::fissa_attesa_interruzione( 0 );
+		$importazione = Importazione::stato();
+		$con          = $this->pagina_dopo( array_merge( $this->invio( 'continua' ), $da_solo ) );
+
+		$this->assertGreaterThan( $importazione['posizione'], Importazione::stato()['posizione'], 'Il clic porta comunque il suo blocco.' );
+		$this->assertSame( 'in_corso', Importazione::stato()['stato'] );
+		$this->assertStringContainsString( $segno, $con );
+		$this->assertStringContainsString( 'data-pausa="' . SchermataImportazione::PAUSA_DA_SOLO . '"', $con );
+		$this->assertMatchesRegularExpression( '/<script[^>]*>.*setTimeout\(function\(\)\{HTMLFormElement\.prototype\.submit\.call\(m\);\},' . SchermataImportazione::PAUSA_DA_SOLO . '\).*clearTimeout.*<\/script>/s', $con );
+		$this->assertStringContainsString( 'albo-pretorio-importazione-da_solo', $con );
+
+		// Le regole, una per una: solo dopo un avvio o un "Continua" riusciti, in corso, puliti, e chiesto.
+		$in_corso = array(
+			'stato'       => 'in_corso',
+			'arresto'     => 'limite',
+			'lavorazione' => array(),
+		);
+		$continua = array_merge( $this->invio( 'continua' ), $da_solo );
+
+		$this->assertFalse( SchermataImportazione::da_solo( $continua, array( 'arresto' => 'incerto' ) + $in_corso ), 'Un atto incerto ferma il proseguimento.' );
+		$this->assertFalse( SchermataImportazione::da_solo( $continua, array( 'arresto' => 'non_riuscito' ) + $in_corso ), 'Un atto non riuscito nel blocco ferma il proseguimento.' );
+		$this->assertFalse( SchermataImportazione::da_solo( $continua, array( 'stato' => 'in_corso' ) ), 'Senza un arresto dichiarato non si riparte.' );
+		$this->assertFalse( SchermataImportazione::da_solo( $continua, array( 'lavorazione' => array( '3' => array( 'segno' ) ) ) + $in_corso ), 'Con un atto ancora in lavorazione non si riparte.' );
+		$this->assertNull( SchermataImportazione::fermata_da_solo( $continua, $in_corso ), 'Blocco pulito: nessuna fermata da spiegare.' );
+		$this->assertNull( SchermataImportazione::fermata_da_solo( $this->invio( 'continua' ), array( 'arresto' => 'incerto' ) + $in_corso ), 'Senza la richiesta non c\'e\' niente da spiegare.' );
+
+		$this->assertTrue( SchermataImportazione::da_solo( array_merge( $this->invio( 'continua' ), $da_solo ), $in_corso ) );
+		$this->assertTrue( SchermataImportazione::da_solo( array_merge( $this->invio( 'avvia' ), $da_solo ), $in_corso ) );
+		$this->assertFalse( SchermataImportazione::da_solo( $this->invio( 'continua' ), $in_corso ), 'Senza la richiesta.' );
+		$this->assertFalse( SchermataImportazione::da_solo( array_merge( $this->invio( 'interrompi' ), $da_solo ), $in_corso ), 'Interrompere non fa ripartire.' );
+		$this->assertFalse( SchermataImportazione::da_solo( array_merge( $this->invio( 'continua' ), $da_solo ), array( 'stato' => 'finita' ) ), 'Finita, non riparte.' );
+		$this->assertFalse( SchermataImportazione::da_solo( array_merge( $this->invio( 'continua' ), $da_solo ), new \WP_Error( 'albo_importazione_occupata', 'x' ) ), 'Un errore ferma il proseguimento.' );
+
+		// Un errore vero dalla pagina: l'altra richiesta che lavora. Niente invio programmato.
+		$this->assertFalse( Lucchetti::tenuto_da_altri_qui(), 'Dopo la pagina nessun lucchetto resta preso in questa connessione.' );
+		$this->altra = new \wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
+		$this->assertSame( '1', (string) $this->altra->get_var( $this->altra->prepare( 'SELECT GET_LOCK( %s, 0 )', Lucchetti::nome( Importazione::nome_turno() ) ) ) );
+
+		$occupata = $this->pagina_dopo( array_merge( $this->invio( 'continua' ), $da_solo ) );
+
+		$this->assertStringContainsString( 'notice-error', $occupata );
+		$this->assertStringNotContainsString( $segno, $occupata );
+		$this->altra->query( $this->altra->prepare( 'SELECT RELEASE_LOCK( %s )', Lucchetti::nome( Importazione::nome_turno() ) ) );
+
+		// Fino alla fine, da soli: l'ultima pagina non programma niente e non ha pulsanti.
+		$ultima = '';
+		$giri   = 0;
+
+		while ( $giri < 20 && 'in_corso' === Importazione::stato()['stato'] ) {
+			$ultima = $this->pagina_dopo( array_merge( $this->invio( 'continua' ), $da_solo ) );
+			++$giri;
+		}
+
+		$this->assertSame( 'finita', Importazione::stato()['stato'] );
+		$this->assertStringNotContainsString( $segno, $ultima );
+		$this->assertStringNotContainsString( 'id="albo-pretorio-importazione-da_solo"', $ultima );
+		$this->assertSame( array( '1', '3', '4', '5', '12', '14' ), array_map( 'strval', array_keys( $this->importati() ) ) );
+	}
+
+	/**
+	 * A-378. "Interrompi" mentre un blocco lavora aspetta il turno; "Continua" no.
+	 */
+	public function test_a378_interrompi_aspetta_il_blocco(): void {
+		$percorso = $this->backup_nella_cartella();
+
+		$this->assertIsArray(
+			Importazione::avvia(
+				$percorso,
+				'backup.zip',
+				array(
+					'impronta' => hash_file( 'sha256', $percorso ),
+					'atti'     => 6,
+					'in_vista' => 2,
+				),
+				true,
+				false
+			)
+		);
+		$this->assertSame( 40, Importazione::ATTESA_INTERRUZIONE, 'L\'attesa vera supera il tempo di un blocco.' );
+		$this->assertGreaterThan( Importazione::SECONDI_PER_BLOCCO, Importazione::ATTESA_INTERRUZIONE );
+
+		// Un blocco che lavora in un'altra richiesta tiene il turno; l'avvio di questa e' una richiesta finita.
+		$this->fine_richiesta();
+		$this->altra = new \wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
+		$this->assertSame( '1', (string) $this->altra->get_var( $this->altra->prepare( 'SELECT GET_LOCK( %s, 0 )', Lucchetti::nome( Importazione::nome_turno() ) ) ) );
+
+		Importazione::fissa_attesa_interruzione( 2 );
+
+		$inizio   = microtime( true );
+		$continua = Importazione::prosegui( 5, microtime( true ) + 60 );
+		$subito   = microtime( true ) - $inizio;
+
+		$this->assertSame( 'albo_importazione_occupata', $continua->get_error_code() );
+		$this->assertLessThan( 1.5, $subito, '"Continua" non aspetta.' );
+
+		$inizio = microtime( true );
+		$attesa = Importazione::interrompi();
+		$durata = microtime( true ) - $inizio;
+
+		$this->assertSame( 'albo_importazione_occupata', $attesa->get_error_code() );
+		$this->assertGreaterThanOrEqual( 1.9, $durata, '"Interrompi" ha aspettato il turno.' );
+		$this->assertSame( 'in_corso', Importazione::stato()['stato'] );
+
+		// Finito il blocco, "Interrompi" chiude.
+		$this->altra->query( $this->altra->prepare( 'SELECT RELEASE_LOCK( %s )', Lucchetti::nome( Importazione::nome_turno() ) ) );
+
+		$interrotta = Importazione::interrompi();
+
+		$this->assertIsArray( $interrotta );
+		$this->assertSame( 'interrotta', $interrotta['stato'] );
+	}
+
+	/**
 	 * A-214. La richiesta che si ferma fra la conferma di un atto e il salvataggio dello stato: "Continua" ricostruisce l'esito.
 	 */
 	public function test_a214_ripresa_fra_atto_e_stato(): void {
@@ -1398,6 +1589,13 @@ class ImportazioneVeraTest extends \WP_UnitTestCase {
 		$this->assertSame( array( '12/2041' ), array_column( $fermo['non_riusciti'], 'numero' ) );
 		$this->assertStringContainsString( 'Stato incerto', $fermo['non_riusciti'][0]['testo'] );
 		$this->assertSame( array(), Repertorio::atti_numerati( 2041, 12 ), 'Il numero e\' libero: il passaggio si e\' annullato.' );
+
+		// A-377: "Continua da solo" non supera la fermata, e la pagina dice perche' si e' fermato.
+		$chiesto = array_merge( $this->invio( 'continua' ), array( SchermataImportazione::CAMPO_DA_SOLO => '1' ) );
+
+		$this->assertSame( 'incerto', $fermo['arresto'] );
+		$this->assertFalse( SchermataImportazione::da_solo( $chiesto, $fermo ) );
+		$this->assertStringContainsString( '12/2041', (string) SchermataImportazione::fermata_da_solo( $chiesto, $fermo ) );
 
 		$bozze = $this->inventario( 'draft' );
 
