@@ -4038,4 +4038,120 @@ class ImportazioneVeraTest extends \WP_UnitTestCase {
 		$this->assertTrue( $esito['pronta'] );
 		$this->assertSame( hash_file( 'sha256', $grande ), PreparazioneBackup::preparate( $percorso )['file']['grande.pdf']['impronta'] );
 	}
+
+	/**
+	 * La pagina della schermata, stampata con l'invio indicato.
+	 *
+	 * @param array<string, mixed> $invio Invio.
+	 * @return string
+	 */
+	private function pagina_con( array $invio ): string {
+		$_POST = $invio;
+
+		ob_start();
+		SchermataImportazione::mostra();
+		$pagina = (string) ob_get_clean();
+
+		$_POST = array();
+
+		return $pagina;
+	}
+
+	/**
+	 * Da qui in poi il server finto risponde con lo stato indicato e una pagina generica.
+	 *
+	 * @param int $codice Stato della risposta.
+	 */
+	private function server_risponde( int $codice ): void {
+		$this->risposta_del_server = array(
+			'response' => array(
+				'code'    => $codice,
+				'message' => 'Prova',
+			),
+			'body'     => '<html><body>Pagina generica</body></html>',
+		);
+	}
+
+	/**
+	 * A-379. Protezione non verificata: il messaggio dice cosa fare, e "Rifai la verifica" la rifa' dalla schermata.
+	 */
+	public function test_a379_rifai_la_verifica(): void {
+		$percorso = $this->backup_nella_cartella();
+
+		// Il sito e' dietro una password: la verifica riceve 401 e non sa concludere.
+		$this->server_risponde( 401 );
+		$this->assertSame( 'ignota', conformita_core_verifica_protezione_allegati()['copertura'], 'Precondizione: con 401 la protezione resta ignota.' );
+
+		$fermo = SchermataImportazione::importazione_da_invio( $this->invio_avvia( $percorso ) );
+
+		$this->assertWPError( $fermo );
+		$this->assertSame( 'albo_importazione_protezione', $fermo->get_error_code() );
+		$this->assertStringContainsString( 'Rifai la verifica', $fermo->get_error_message() );
+		$this->assertStringNotContainsString( 'meccanismo comune', $fermo->get_error_message(), 'Il messaggio non manda a una schermata che non esiste.' );
+		$this->assertNull( Importazione::stato() );
+
+		// Il riquadro, a schermata aperta: esito, passi veri e pulsante.
+		$pagina = $this->pagina_con( array() );
+
+		$this->assertStringContainsString( 'id="albo-pretorio-protezione"', $pagina );
+		$this->assertStringContainsString( '(risposta del server: 401)', $pagina );
+		$this->assertStringContainsString( '/conformita-core-protetto/prova-accesso-diretto.txt', $pagina );
+		$this->assertStringContainsString( 'CONFORMITA_CORE_PROTEZIONE_CONFERMATA', $pagina );
+		$this->assertStringContainsString( 'value="verifica"', $pagina );
+		$this->assertStringContainsString( 'Rifai la verifica', $pagina );
+
+		// Un invio senza gettone valido o senza permesso non rifa' niente, anche con il server ormai a posto.
+		$this->server_risponde( 403 );
+
+		$cattivo = $this->invio( 'verifica' );
+		$cattivo[ SchermataImportazione::CAMPO_GETTONE_IMPORTA ] = 'gettone-sbagliato';
+
+		$this->assertSame( 'albo_importazione_gettone', SchermataImportazione::importazione_da_invio( $cattivo )->get_error_code() );
+		$this->assertSame( 'ignota', conformita_core_stato_protezione_allegati()['copertura'] );
+
+		$invio = $this->invio( 'verifica' );
+
+		wp_set_current_user( 0 );
+		$this->assertSame( 'albo_importazione_permesso', SchermataImportazione::importazione_da_invio( $invio )->get_error_code() );
+		wp_set_current_user( $this->amministratore );
+		$this->assertSame( 'ignota', conformita_core_stato_protezione_allegati()['copertura'] );
+
+		// Il pulsante: la verifica si rifa', il riquadro dice che si puo' importare e poi sparisce.
+		$pagina = $this->pagina_con( $invio );
+
+		$this->assertSame( 'verificata', conformita_core_stato_protezione_allegati()['copertura'] );
+		$this->assertStringContainsString( 'Verifica rifatta: il server nega', $pagina );
+		$this->assertStringNotContainsString( 'id="albo-pretorio-protezione"', $pagina );
+		$this->assertStringNotContainsString( 'id="albo-pretorio-protezione"', $this->pagina_con( array() ) );
+		$this->assertNull( Importazione::stato(), 'La verifica non avvia niente.' );
+
+		$this->assertIsArray( SchermataImportazione::importazione_da_invio( $this->invio_avvia( $percorso ) ), 'Con la protezione verificata l\'importazione parte.' );
+	}
+
+	/**
+	 * A-379. Cartella aperta: niente costante fra i passi; con la costante dichiarata l'avviso resta e chiede di toglierla.
+	 */
+	public function test_a379_cartella_aperta_e_costante(): void {
+		$this->server_che_serve_l_esca();
+
+		$pagina = $this->pagina_con( array() );
+
+		$this->assertStringContainsString( 'id="albo-pretorio-protezione"', $pagina );
+		$this->assertStringContainsString( 'In questo caso la costante di conferma non va usata.', $pagina );
+		$this->assertStringNotContainsString( 'define(', $pagina, 'Con la cartella aperta non si suggerisce di confermarla a mano.' );
+
+		\Conformita_Core_Allegati::fissa_scavalcamento( true );
+
+		$pagina = $this->pagina_con( array() );
+
+		$this->assertStringContainsString( 'id="albo-pretorio-protezione"', $pagina, 'Cartella aperta e costante dichiarata: l\'avviso non sparisce.' );
+		$this->assertStringContainsString( 'Va tolta la costante da wp-config.php', $pagina );
+
+		// Verifica che non sa concludere, con la costante dichiarata: i documenti si depositano, niente avviso.
+		$this->server_risponde( 401 );
+		$this->assertSame( 'ignota', conformita_core_verifica_protezione_allegati()['copertura'] );
+		$this->assertStringNotContainsString( 'id="albo-pretorio-protezione"', $this->pagina_con( array() ) );
+
+		\Conformita_Core_Allegati::fissa_scavalcamento( null );
+	}
 }

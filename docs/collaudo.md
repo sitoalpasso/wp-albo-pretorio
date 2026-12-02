@@ -1153,6 +1153,16 @@ in `tests/ControlloCompitoTest.php`.
 | A-362 | fatto | **La bacheca**, per chi pubblica e per un abbonato | a chi pubblica: l'impostazione che manca, poi niente entro la soglia, poi il compito fermo con la data e, dopo il tentativo, che la posta è partita; dopo un giro vero del compito l'avviso sparisce. L'abbonato non vede niente |
 | A-363 | fatto | **Due richieste insieme**: il lucchetto dell'invio preso da un'altra connessione | questa richiesta non manda niente e non scrive nessun tentativo. **Controllo positivo**: libero il lucchetto, il messaggio parte. **Avvicendamento**: la prima richiesta legge l'invio assente e la cache lo ricorda così, un'altra lo scrive; sotto il lucchetto la prima rilegge dalla banca dati, lo trova e non manda un secondo messaggio. Se quella rilettura non riesce, non manda. **Controllo positivo**: senza quell'invio il messaggio parte |
 
+## Protezione dei documenti nell'importazione
+
+Stesso prefisso `A-`. ALBO-35. Scheda [`verifica-protezione.md`](implementazione/verifica-protezione.md).
+La verifica del componente comune risponde a un server finto. Provata in
+`tests/ImportazioneVeraTest.php`.
+
+| Riga | Stato | Prova | Atteso |
+|---|---|---|---|
+| A-379 | fatto | **Rifai la verifica**: server che risponde 401; poi un invio senza gettone valido e uno senza permesso con il server che nega; poi il pulsante; poi il server che serve l'esca, con e senza la costante di conferma; infine 401 con la costante | con 401 l'avvio si ferma con `albo_importazione_protezione`, il messaggio nomina "Rifai la verifica" e non una schermata del componente comune, nessuno stato. Il riquadro mostra la risposta 401, l'esca fissa, la costante e il pulsante. Senza gettone o senza permesso l'esito resta `ignota`. Il pulsante porta l'esito a `verificata`, la pagina lo dice, il riquadro sparisce, non si avvia niente, e poi l'importazione parte. Con la cartella aperta il riquadro non suggerisce la costante; con la costante dichiarata e cartella aperta il riquadro resta e chiede di toglierla; con 401 e costante nessun riquadro |
+
 ## Collaudo congiunto con la trasparenza
 
 Con entrambi i plugin attivi sullo stesso sito: le pagine dell'albo hanno noindex e sono

@@ -424,6 +424,27 @@ final class Importazione {
 	}
 
 	/**
+	 * Rifa' la verifica della protezione della cartella dei documenti.
+	 *
+	 * La verifica e' del meccanismo comune: chiede al sito stesso un file esca
+	 * della cartella protetta e guarda se il server lo nega. Si rifa' da sola
+	 * solo all'attivazione del meccanismo comune e quando un deposito deve
+	 * riscrivere le regole della cartella; qui la si chiede a mano, per esempio
+	 * dopo aver sistemato la configurazione del server.
+	 *
+	 * @return array<string, mixed>|\WP_Error Lo stato appena misurato.
+	 */
+	public static function verifica_protezione() {
+		if ( ! function_exists( 'conformita_core_verifica_protezione_allegati' ) ) {
+			return new \WP_Error( 'albo_importazione_verifica', __( 'La verifica non si puo\' rifare: il plugin Conformita Core non e\' attivo.', 'albo-pretorio-pa' ) );
+		}
+
+		$stato = conformita_core_verifica_protezione_allegati();
+
+		return is_array( $stato ) ? $stato : new \WP_Error( 'albo_importazione_verifica', __( 'La verifica non ha dato un esito leggibile.', 'albo-pretorio-pa' ) );
+	}
+
+	/**
 	 * L'avvio, con il turno preso.
 	 *
 	 * @param string               $percorso          Backup.
@@ -446,7 +467,7 @@ final class Importazione {
 		$protezione = conformita_core_stato_protezione_allegati();
 
 		if ( 'verificata' !== ( $protezione['copertura'] ?? '' ) && empty( $protezione['scavalcata'] ) ) {
-			return new \WP_Error( 'albo_importazione_protezione', __( 'Importazione non avviata: la protezione della cartella dei documenti non risulta verificata, e nessun documento si depositerebbe. Si verifica dalla schermata del meccanismo comune, poi si riprova.', 'albo-pretorio-pa' ) );
+			return new \WP_Error( 'albo_importazione_protezione', __( 'Importazione non avviata: la protezione della cartella dei documenti non risulta verificata, e nessun documento si depositerebbe. Si rifa\' la verifica con il pulsante "Rifai la verifica" nel riquadro "Protezione dei documenti" di questa schermata; se il server non sa rispondere, il riquadro spiega il controllo a mano. Poi si riprova.', 'albo-pretorio-pa' ) );
 		}
 
 		$scadenza = SchermataImportazione::scadenza_lettura();

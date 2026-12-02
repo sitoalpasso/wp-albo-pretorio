@@ -409,6 +409,12 @@ final class SchermataImportazione {
 			return Importazione::interrompi();
 		}
 
+		if ( 'verifica' === $operazione ) {
+			$verifica = Importazione::verifica_protezione();
+
+			return is_wp_error( $verifica ) ? $verifica : array( 'verifica' => $verifica );
+		}
+
 		if ( 'avvia' !== $operazione ) {
 			return new \WP_Error( 'albo_importazione_operazione', __( 'Operazione dell\'importazione non riconosciuta.', 'albo-pretorio-pa' ) );
 		}
@@ -567,6 +573,8 @@ final class SchermataImportazione {
 			printf( '<div class="notice notice-error"><p>%s</p></div>', esc_html( $importa->get_error_message() ) );
 		}
 
+		self::stampa_protezione( is_array( $importa ) && isset( $importa['verifica'] ) && is_array( $importa['verifica'] ) ? $importa['verifica'] : null );
+
 		$stato = Importazione::stato();
 
 		if ( null !== $stato ) {
@@ -588,6 +596,82 @@ final class SchermataImportazione {
 		}
 
 		echo '</div>';
+	}
+
+	/**
+	 * Il riquadro "Protezione dei documenti".
+	 *
+	 * Senza la protezione verificata il meccanismo comune non deposita nessun
+	 * documento, e l'importazione non parte. Il riquadro compare solo in quel
+	 * caso, o subito dopo una verifica chiesta da qui, e dice che cosa fare
+	 * davvero: rifare la verifica con il pulsante; se il server non sa
+	 * rispondere alla verifica, controllare a mano che il file esca sia negato e
+	 * dichiararlo con la costante del meccanismo comune. La costante si
+	 * suggerisce solo per un controllo a mano riuscito: e' la strada per i
+	 * server che non rispondono a una richiesta del sito a se stesso, non per
+	 * quelli che servono i file.
+	 *
+	 * @param array<string, mixed>|null $appena Lo stato appena misurato da una verifica chiesta qui, se c'e'.
+	 */
+	public static function stampa_protezione( ?array $appena ): void {
+		if ( ! function_exists( 'conformita_core_stato_protezione_allegati' ) ) {
+			return;
+		}
+
+		$stato      = $appena ?? conformita_core_stato_protezione_allegati();
+		$copertura  = (string) ( $stato['copertura'] ?? '' );
+		$scavalcata = ! empty( $stato['scavalcata'] );
+
+		if ( 'verificata' === $copertura ) {
+			if ( null !== $appena ) {
+				printf( '<div class="notice notice-success"><p>%s</p></div>', esc_html__( 'Verifica rifatta: il server nega l\'accesso diretto alla cartella dei documenti. Si puo\' importare.', 'albo-pretorio-pa' ) );
+			}
+
+			return;
+		}
+
+		if ( $scavalcata && null === $appena && 'non_coperta' !== $copertura ) {
+			return;
+		}
+
+		$http = (int) ( $stato['stato_http'] ?? 0 );
+
+		echo '<div class="notice notice-warning" id="albo-pretorio-protezione">';
+		printf( '<h2>%s</h2>', esc_html__( 'Protezione dei documenti', 'albo-pretorio-pa' ) );
+
+		if ( $scavalcata && 'non_coperta' === $copertura ) {
+			printf( '<p><strong>%s</strong></p>', esc_html__( 'La verifica dice che il server serve i file della cartella protetta a chiunque ne conosca l\'indirizzo, ma la costante CONFORMITA_CORE_PROTEZIONE_CONFERMATA fa depositare lo stesso i documenti. Va tolta la costante da wp-config.php e sistemata la configurazione del server, poi si rifa\' la verifica.', 'albo-pretorio-pa' ) );
+		} elseif ( $scavalcata ) {
+			printf( '<p>%s</p>', esc_html__( 'La verifica non e\' riuscita, ma la protezione e\' confermata a mano con la costante CONFORMITA_CORE_PROTEZIONE_CONFERMATA: i documenti si depositano lo stesso.', 'albo-pretorio-pa' ) );
+		} elseif ( 'non_coperta' === $copertura ) {
+			printf( '<p>%s</p>', esc_html__( 'Il server serve i file della cartella protetta a chiunque ne conosca l\'indirizzo: nessun documento si deposita finche\' non li nega. Va sistemata la configurazione del server (su Apache bastano i file di regole che il meccanismo comune scrive nella cartella; su nginx serve una regola che neghi la cartella), poi si rifa\' la verifica. In questo caso la costante di conferma non va usata.', 'albo-pretorio-pa' ) );
+		} else {
+			printf( '<p>%s</p>', esc_html__( 'La protezione della cartella dei documenti non risulta verificata: finche\' e\' cosi\' nessun documento si deposita e l\'importazione non parte. La verifica chiede al sito stesso un file esca della cartella protetta; si rifa\' da sola solo quando si attiva il plugin Conformita Core e quando un deposito deve riscrivere le regole della cartella.', 'albo-pretorio-pa' ) );
+		}
+
+		$motivo = (string) ( $stato['motivo'] ?? '' );
+
+		if ( '' !== $motivo ) {
+			printf(
+				'<p>%1$s %2$s%3$s</p>',
+				esc_html__( 'Ultimo esito:', 'albo-pretorio-pa' ),
+				esc_html( $motivo ),
+				$http > 0 ? esc_html( ' ' . sprintf( /* translators: %d: codice di risposta del server. */ __( '(risposta del server: %d)', 'albo-pretorio-pa' ), $http ) ) : ''
+			);
+		}
+
+		if ( 'non_coperta' !== $copertura && ! $scavalcata ) {
+			echo '<ol>';
+			printf( '<li>%s</li>', esc_html__( 'Rifare la verifica con il pulsante qui sotto (oppure disattivando e riattivando il plugin Conformita Core). Se l\'esito diventa "verificata", si puo\' importare.', 'albo-pretorio-pa' ) );
+			printf( '<li>%s</li>', esc_html__( 'Se la verifica non sa concludere, perche\' il sito e\' protetto da una password (risposta 401), perche\' il server non risponde alle richieste del sito verso se stesso o perche\' il certificato non e\' riconosciuto: aprire da un browser l\'indirizzo della cartella dei caricamenti seguito da /conformita-core-protetto/prova-accesso-diretto.txt. Se il server lo nega (errore 403 o 404) e non mostra il testo del file, la protezione c\'e\'.', 'albo-pretorio-pa' ) );
+			printf( '<li>%s</li>', esc_html__( 'Solo dopo quel controllo riuscito, chi gestisce il server aggiunge a wp-config.php la riga define( \'CONFORMITA_CORE_PROTEZIONE_CONFERMATA\', true ); e si torna qui. Se invece il browser mostra il testo del file, la cartella e\' aperta: la costante non va aggiunta, va sistemato il server.', 'albo-pretorio-pa' ) );
+			echo '</ol>';
+		}
+
+		printf( '<form method="post" action="%s">', esc_url( self::indirizzo() ) );
+		self::campi_importa( 'verifica' );
+		submit_button( __( 'Rifai la verifica', 'albo-pretorio-pa' ), 'secondary', 'submit', false );
+		echo '</form></div>';
 	}
 
 	/**

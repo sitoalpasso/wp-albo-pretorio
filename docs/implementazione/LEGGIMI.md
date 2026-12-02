@@ -121,3 +121,7 @@ Schede presenti:
 - [`stati-a-scadenza.md`](stati-a-scadenza.md): il tolto dall'albo e l'annullato dichiarati
   al componente comune come stati a scadenza, così che passata la fine nessuna strada li
   mostri, anche sul tipo aperto da un altro componente. Righe di collaudo A-236 e A-370.
+- [`verifica-protezione.md`](verifica-protezione.md): il riquadro "Protezione dei documenti"
+  nella schermata dell'importazione, con l'ultimo esito, i passi veri e il pulsante "Rifai la
+  verifica"; il messaggio dell'avvio non manda più a una schermata che non esiste. Riga di
+  collaudo A-379.
