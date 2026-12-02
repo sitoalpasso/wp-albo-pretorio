@@ -1175,6 +1175,15 @@ La verifica del componente comune risponde a un server finto. Provata in
 |---|---|---|---|
 | A-379 | fatto | **Rifai la verifica**: server che risponde 401; poi un invio senza gettone valido e uno senza permesso con il server che nega; poi il pulsante; poi il server che serve l'esca, con e senza la costante di conferma; infine 401 con la costante | con 401 l'avvio si ferma con `albo_importazione_protezione`, il messaggio nomina "Rifai la verifica" e non una schermata del componente comune, nessuno stato. Il riquadro mostra la risposta 401, l'esca fissa, la costante e il pulsante. Senza gettone o senza permesso l'esito resta `ignota`. Il pulsante porta l'esito a `verificata`, la pagina lo dice, il riquadro sparisce, non si avvia niente, e poi l'importazione parte. Con la cartella aperta il riquadro non suggerisce la costante; con la costante dichiarata e cartella aperta il riquadro resta e chiede di toglierla; con 401 e costante nessun riquadro |
 
+## Oggetti con spazi esterni
+
+Stesso prefisso `A-`. ALBO-35. Scheda [`importazione-vera.md`](implementazione/importazione-vera.md),
+"Cosa si scrive per ogni atto". Provata in `tests/ImportazioneVeraTest.php`.
+
+| Riga | Stato | Prova | Atteso |
+|---|---|---|---|
+| A-380 | fatto | **Spazi a inizio e fine dell'oggetto**: un atto con spazio e tabulazione in fondo, uno con spazio e a capo all'inizio e spazi doppi nel mezzo | il rapporto a secco mostra gli oggetti senza gli spazi esterni e con quelli interni; l'importazione porta tutti gli atti senza non riusciti, e il titolo salvato è identico all'oggetto del rapporto |
+
 ## Collaudo congiunto con la trasparenza
 
 Con entrambi i plugin attivi sullo stesso sito: le pagine dell'albo hanno noindex e sono

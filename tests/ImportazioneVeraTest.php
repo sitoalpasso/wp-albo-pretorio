@@ -4352,4 +4352,35 @@ class ImportazioneVeraTest extends \WP_UnitTestCase {
 
 		\Conformita_Core_Allegati::fissa_scavalcamento( null );
 	}
+
+	/**
+	 * A-380. Gli spazi a inizio e fine dell'oggetto si tolgono come li toglie WordPress; il resto resta alla lettera.
+	 */
+	public function test_a380_spazi_esterni_dell_oggetto(): void {
+		$atti = $this->atti_di_prova();
+
+		foreach ( $atti as $indice => $atto ) {
+			if ( 1 === (int) $atto['IdAtto'] ) {
+				$atti[ $indice ]['Oggetto'] = "Delibera con lo spazio in fondo \t ";
+			} elseif ( 3 === (int) $atto['IdAtto'] ) {
+				$atti[ $indice ]['Oggetto'] = " \n Determina  con  spazi  interni";
+			}
+		}
+
+		$percorso = $this->backup_nella_cartella( $atti );
+		$rapporto = $this->rapporto_di( $percorso );
+		$oggetti  = array_column( $rapporto['atti'], 'oggetto', 'id' );
+
+		$this->assertSame( 'Delibera con lo spazio in fondo', $oggetti['1'] );
+		$this->assertSame( 'Determina  con  spazi  interni', $oggetti['3'], 'Gli spazi interni restano.' );
+
+		$stato = $this->importa_tutto( $percorso );
+
+		$this->assertSame( array(), $stato['non_riusciti'], 'Nessun atto si ferma per l\'oggetto.' );
+
+		$importati = $this->importati();
+
+		$this->assertSame( 'Delibera con lo spazio in fondo', get_post( $importati['1']['id'] )->post_title );
+		$this->assertSame( 'Determina  con  spazi  interni', get_post( $importati['3']['id'] )->post_title );
+	}
 }

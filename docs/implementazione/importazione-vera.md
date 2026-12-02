@@ -76,7 +76,9 @@ segnato documento, quello. Negli altri casi nessuno: tutti allegati, segnalato.
 
 ## Cosa si scrive per ogni atto
 
-- **L'atto**, pubblicato, con oggetto, autore chi importa, data di pubblicazione il giorno
+- **L'atto**, pubblicato, con oggetto (senza gli spazi a inizio e fine, che WordPress toglie
+  comunque al salvataggio del titolo: il rapporto a secco mostra già l'oggetto così, e il
+  resto del testo resta alla lettera; riga A-380), autore chi importa, data di pubblicazione il giorno
   di inizio a mezzanotte nel fuso del sito, fine della pubblicazione il giorno di fine (dal
   meccanismo comune, come ogni atto: da lì in poi vale la scadenza di questo albo).
 - **Il numero di registro e l'anno** di Albo Pretorio On line, nella tabella delle assegnazioni.

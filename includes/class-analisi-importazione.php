@@ -685,6 +685,14 @@ final class AnalisiImportazione {
 			$oggetto   = (string) wp_check_invalid_utf8( $oggetto, true );
 		}
 
+		/*
+		 * Gli spazi a inizio e fine si tolgono qui, come li toglie WordPress al
+		 * salvataggio del titolo (`title_save_pre`, con `trim`): rapporto e
+		 * importazione confrontano lo stesso testo, e il resto resta alla
+		 * lettera, compresi gli spazi interni.
+		 */
+		$oggetto = trim( $oggetto );
+
 		$atto = array(
 			'id'           => $id,
 			'numero'       => self::numero_anno( $riga )['numero'],
