@@ -86,7 +86,7 @@ Dalla stessa lettura, ripresa per questa unità:
 - `includes/class-schermata-importazione.php`: la voce nel modulo, la spiegazione, i testi
   della preparazione.
 - `albo-pretorio-pa.php`: carica la classe nuova.
-- `tests/ImportazioneDalSitoTest.php`: A-372..A-376.
+- `tests/ImportazioneDalSitoTest.php`: A-372..A-376, A-383..A-385.
 
 ### 2. Requisito servito
 
@@ -144,10 +144,33 @@ dell'importazione.
   (A-375).
 - Una tabella assente su un sito senza il vecchio albo che scrive errori nel registro del
   server a ogni apertura della schermata: la domanda si fa a errori spenti.
+- Un nome di file con una barra rovescia. Su Linux è un carattere ammesso nei nomi dei file,
+  e una cartella di documenti può contenerne. Se l'elenco la trasformasse
+  in barra, il nome porterebbe a un file che non c'è: la lettura di quel file fallirebbe e,
+  prima di questa correzione, fermava tutto. L'elenco toglie solo la radice della cartella e
+  lascia il nome com'è; la barra rovescia diventa barra solo dove separa le cartelle, cioè su
+  un server Windows. Anche il confronto con il percorso registrato nella banca dati prova
+  prima il nome com'è scritto, poi con le barre rovesce portate a barre (A-383).
+- Un file della cartella che non si legge (permessi sbagliati, file rovinato) che ferma tutta
+  la lettura: per un solo file non si potrebbe portare nessun atto. Il file resta nella
+  preparazione con l'impronta vuota, il rapporto lo nomina nella segnalazione
+  `file_illeggibili` e non lo porta; un allegato che lo cita risulta senza file, con la
+  segnalazione di sempre. Gli altri file e gli altri atti vanno avanti. Il rapporto nomina al
+  più venti file e degli altri dice quanti sono, perché una cartella intera con i permessi
+  sbagliati non diventi una riga di migliaia di nomi (A-384).
+- Un file illeggibile che resta escluso anche dopo aver corretto i permessi: un cambio di
+  permessi non tocca nome, dimensione né data, e il legame della cartella non lo vede. A ogni
+  lettura, con la preparazione finita, si riprova ad aprire i file preparati come illeggibili;
+  se uno ora si apre la preparazione ricomincia (A-384).
+- Un file citato che non si legge sostituito da un omonimo in un'altra cartella: la ricerca
+  per nome ripiegherebbe sull'unico file rimasto con quel nome, e senza impronta registrata
+  l'atto riceverebbe il documento di un altro procedimento. I file illeggibili concorrono alla
+  ricerca come gli altri: se il percorso porta a uno di loro, o il nome uguale altrove è uno di
+  loro, il file manca e la segnalazione dice che non si legge (A-385).
 
 ### 7. Test aggiunti
 
-A-372..A-376.
+A-372..A-376; poi A-383..A-385.
 
 ### 8. Cosa non implementa
 
@@ -195,3 +218,21 @@ modifica su un argomento solo.
 | L'impronta con tutte le impostazioni `opt_AP_*`, anche quelle che non contano | A-374 |
 | Ogni errore sulle colonne preso per tabella assente | A-375 |
 | Ogni errore sulle colonne preso per tabella illeggibile, anche l'assenza vera | A-375 |
+| Il nome relativo ricavato normalizzando tutto il percorso, barre rovesce del nome comprese | A-383 |
+| Il percorso registrato confrontato solo con le barre rovesce portate a barre | A-383 |
+| Un file che non si legge ferma la preparazione con un errore | A-384 |
+| Le impronte vuote rifiutate quando si rileggono i pezzi della preparazione | A-384 |
+| L'apertura del file senza silenziare l'avviso di PHP | A-384 |
+| La preparazione finita non riprova i file illeggibili | A-384 |
+| Tutti i nomi dei file illeggibili nella segnalazione, senza limite | A-384 |
+| La ricerca del file citato senza i file illeggibili | A-385 |
+
+### Correzione successiva: barre rovesce nei nomi e file illeggibili
+
+Un nome di file con una barra rovescia, possibile su Linux, veniva trasformato in un percorso
+inesistente; il file risultava illeggibile e un solo file illeggibile fermava tutta la
+lettura dallo stesso sito, mentre lo stesso albo letto dal suo backup andava avanti. Le due
+cose si correggono insieme: il nome resta com'è (A-383) e un file che non si legge si nomina
+nel rapporto invece di fermare tutto (A-384). Nell'archivio di un backup un file che non si
+legge resta un errore che ferma la lettura: lì vuol dire un archivio rovinato, e non si
+tocca qui.

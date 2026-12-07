@@ -143,7 +143,11 @@ final class PreparazioneBackup {
 		$salvate = null === $stato ? null : self::impronte( $stato );
 		$intera  = null !== $salvate && ( 'pronta' !== $stato['fase'] || count( $salvate ) === $stato['voci'] );
 
-		if ( ! $intera || $stato['percorso'] !== $percorso || ! hash_equals( $stato['legame'], $legame ) ) {
+		// Un file della cartella che non si leggeva e ora si apre (permessi corretti sul server) non cambia nome, dimensione
+		// ne' data: il legame non lo vede, e senza questo controllo resterebbe escluso a ogni rilettura.
+		$riaperti = $intera && 'pronta' === $stato['fase'] && SorgenteSito::e_sito( $percorso ) && SorgenteSito::si_riapre( $salvate );
+
+		if ( ! $intera || $riaperti || $stato['percorso'] !== $percorso || ! hash_equals( $stato['legame'], $legame ) ) {
 			$importazione = Importazione::stato();
 
 			// Una sola preparazione alla volta: quella di un backup che si sta importando non si butta.
@@ -402,7 +406,7 @@ final class PreparazioneBackup {
 			}
 
 			foreach ( $pezzo as $nome => $voce ) {
-				if ( ! is_array( $voce ) || ! isset( $voce['impronta'], $voce['byte'], $voce['indice'] ) || ! is_string( $voce['impronta'] ) || 1 !== preg_match( '/\A[0-9a-f]{64}\z/', $voce['impronta'] ) || ! is_int( $voce['byte'] ) || ! is_int( $voce['indice'] ) ) {
+				if ( ! is_array( $voce ) || ! isset( $voce['impronta'], $voce['byte'], $voce['indice'] ) || ! is_string( $voce['impronta'] ) || 1 !== preg_match( '/\A(?:[0-9a-f]{64})?\z/', $voce['impronta'] ) || ! is_int( $voce['byte'] ) || ! is_int( $voce['indice'] ) ) {
 					return null;
 				}
 

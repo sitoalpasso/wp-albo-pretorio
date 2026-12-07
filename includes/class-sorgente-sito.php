@@ -234,9 +234,17 @@ final class SorgenteSito {
 			$opzioni[ (string) $impostazione['option_name'] ] = null === $impostazione['option_value'] ? null : (string) $impostazione['option_value'];
 		}
 
-		$file = array();
+		$file        = array();
+		$illeggibili = array();
 
 		foreach ( $preparate['file'] as $nome => $voce ) {
+			// L'impronta vuota e' quella di un file che la preparazione non ha potuto leggere.
+			if ( '' === (string) $voce['impronta'] ) {
+				$illeggibili[] = (string) $nome;
+
+				continue;
+			}
+
 			$file[ (string) $nome ] = array(
 				'impronta' => (string) $voce['impronta'],
 				'byte'     => (int) $voce['byte'],
@@ -250,6 +258,7 @@ final class SorgenteSito {
 			'prefisso'          => $wpdb->prefix,
 			'ignorate'          => array(),
 			'file'              => $file,
+			'illeggibili'       => $illeggibili,
 			'sql'               => __( 'tabelle di Albo Pretorio On line di questo sito', 'albo-pretorio-pa' ),
 			'zip'               => true,
 			'impronta_sorgente' => self::impronta( (string) $preparate['impronta'], $tabelle, $colonne, $opzioni ),
@@ -325,7 +334,14 @@ final class SorgenteSito {
 					continue;
 				}
 
-				$nome = ltrim( substr( wp_normalize_path( $voce->getPathname() ), strlen( $cartella ) ), '/' );
+				// Si normalizza solo la radice, gia' fatta in `cartella()`: il nome resta com'e' sul disco. Su Linux la barra
+				// rovescia e' un carattere ammesso nel nome di un file, e trasformarla in barra porterebbe a un file che non c'e'.
+				$nome = substr( $voce->getPathname(), strlen( $cartella ) + 1 );
+
+				if ( '\\' === DIRECTORY_SEPARATOR ) {
+					// Dove la barra rovescia separa le cartelle non puo' stare in un nome: solo li' e' sicuro portarla a barra.
+					$nome = str_replace( '\\', '/', $nome );
+				}
 
 				if ( 'index.php' === $nome ) {
 					continue;
@@ -432,18 +448,9 @@ final class SorgenteSito {
 				return $fermo( $indice, $file, $nome );
 			}
 
-			if ( null === $impronta ) {
-				return self::errore(
-					sprintf(
-						/* translators: %s: nome del file nella cartella. */
-						__( 'il file %s della cartella dei documenti non si legge.', 'albo-pretorio-pa' ),
-						$nome
-					)
-				);
-			}
-
+			// Un file che non si legge non ferma la lettura: resta con l'impronta vuota, il rapporto lo nomina e non si porta.
 			$file[ $nome ] = array(
-				'impronta' => $impronta,
+				'impronta' => null === $impronta ? '' : $impronta,
 				'byte'     => $elenco[ $nome ]['byte'],
 				'indice'   => $indice,
 			);
@@ -460,6 +467,31 @@ final class SorgenteSito {
 	}
 
 	/**
+	 * Vero se un file preparato come illeggibile (impronta vuota) ora si apre.
+	 *
+	 * @param array<string, array{impronta: string, byte: int, indice: int}> $file Impronte preparate.
+	 * @return bool
+	 */
+	public static function si_riapre( array $file ): bool {
+		foreach ( $file as $nome => $voce ) {
+			if ( '' !== $voce['impronta'] ) {
+				continue;
+			}
+
+			$percorso = self::cartella() . '/' . $nome;
+			$flusso   = is_file( $percorso ) && ! is_link( $percorso ) ? @fopen( $percorso, 'rb' ) : false; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen, WordPress.PHP.NoSilencedErrors.Discouraged -- prova di apertura in sola lettura; un file che non si apre e' il caso atteso.
+
+			if ( false !== $flusso ) {
+				fclose( $flusso ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- chiusura del flusso aperto qui.
+
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
 	 * L'impronta SHA-256 di un file, letto a pezzi, con almeno un pezzo anche a tempo finito.
 	 *
 	 * @param string     $percorso File.
@@ -467,7 +499,8 @@ final class SorgenteSito {
 	 * @return string|false|null L'impronta; falso se il tempo e' finito a meta'; nullo se il file non si legge.
 	 */
 	private static function impronta_file( string $percorso, ?float $scadenza ) {
-		$flusso = is_file( $percorso ) && ! is_link( $percorso ) ? fopen( $percorso, 'rb' ) : false; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- lettura in sola lettura, a pezzi.
+		// Un file che non si apre e' un caso previsto, che il rapporto nomina: niente avviso di PHP.
+		$flusso = is_file( $percorso ) && ! is_link( $percorso ) ? @fopen( $percorso, 'rb' ) : false; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen, WordPress.PHP.NoSilencedErrors.Discouraged -- lettura in sola lettura, a pezzi.
 
 		if ( false === $flusso ) {
 			return null;

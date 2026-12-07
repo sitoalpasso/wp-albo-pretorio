@@ -100,6 +100,7 @@ function albo_pretorio_prepara_suite( bool $con_core, bool $avvio_automatico = t
 			require_once __DIR__ . '/flusso-di-prova.php';
 			require_once __DIR__ . '/backup-di-prova.php';
 			require_once __DIR__ . '/lucchetto-unico.php';
+			require_once __DIR__ . '/cartella-con-file-illeggibile.php';
 
 			// Tutta la suite come su una banca dati che tiene un solo lucchetto per connessione.
 			if ( '1' === getenv( 'ALBO_LUCCHETTO_UNICO' ) ) {

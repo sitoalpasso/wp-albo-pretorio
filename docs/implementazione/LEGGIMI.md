@@ -117,7 +117,8 @@ Schede presenti:
   dell'importazione. Righe di collaudo A-364..A-369.
 - [`importazione-dal-sito.md`](importazione-dal-sito.md): l'importazione da "Albo Pretorio
   On line" installato sullo stesso sito, leggendo direttamente le sue tabelle e la sua
-  cartella dei documenti, senza backup. Righe di collaudo A-372..A-376.
+  cartella dei documenti, senza backup. Righe di collaudo A-372..A-376, più A-383..A-385
+  (nomi con la barra rovescia, file che non si leggono).
 - [`continua-da-solo.md`](continua-da-solo.md): l'importazione che va avanti un blocco
   dopo l'altro senza clic, con "Fermati" e "Interrompi" sempre disponibili. Righe di collaudo
   A-377 e A-378.

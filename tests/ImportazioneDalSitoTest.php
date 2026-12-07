@@ -1,7 +1,7 @@
 <?php
 /**
  * L'importazione diretta da Albo Pretorio On line installato sullo stesso sito:
- * righe A-372..A-376 (ALBO-35).
+ * righe A-372..A-376 e A-383..A-385 (ALBO-35).
  *
  * Le tabelle del plugin di provenienza stanno nella stessa banca dati, con il
  * prefisso del sito; i documenti nella cartella `AllegatiAttiAlboPretorio` dei
@@ -774,5 +774,290 @@ class ImportazioneDalSitoTest extends \WP_UnitTestCase {
 		$rifatta = $this->leggi_dalla_schermata();
 
 		$this->assertSame( '1/4', $rifatta['preparazione']['voci_fatte'] . '/' . $rifatta['preparazione']['voci'] );
+	}
+
+	/**
+	 * Importa tutto quello che il rapporto propone, blocco dopo blocco, fino alla fine.
+	 *
+	 * @param array<string, mixed> $rapporto Rapporto.
+	 * @return array<string, mixed> Lo stato finale.
+	 */
+	private function importa_tutto( array $rapporto ): array {
+		$impronta = Importazione::impronta_backup( SorgenteSito::PERCORSO );
+
+		$this->assertIsString( $impronta );
+
+		$stato = SchermataImportazione::importazione_da_invio( $this->invio_avvia( $rapporto, $impronta ) );
+
+		$giri = 0;
+
+		while ( is_array( $stato ) && 'in_corso' === $stato['stato'] && $giri < 20 ) {
+			$stato = SchermataImportazione::importazione_da_invio(
+				array(
+					SchermataImportazione::CAMPO_GETTONE_IMPORTA => wp_create_nonce( SchermataImportazione::AZIONE_IMPORTA ),
+					SchermataImportazione::CAMPO_OPERAZIONE      => 'continua',
+				)
+			);
+			++$giri;
+		}
+
+		$this->assertIsArray( $stato, is_wp_error( $stato ) ? $stato->get_error_message() : '' );
+		$this->assertSame( 'finita', $stato['stato'] );
+
+		return $stato;
+	}
+
+	/**
+	 * I file dei documenti del rapporto, con la loro impronta, per nome nella cartella.
+	 *
+	 * @param array<string, mixed> $rapporto Rapporto.
+	 * @return array<string, string>
+	 */
+	private function file_del_rapporto( array $rapporto ): array {
+		$file = array();
+
+		foreach ( $rapporto['atti'] as $atto ) {
+			foreach ( $atto['documenti'] as $documento ) {
+				if ( null !== $documento['file'] ) {
+					$file[ (string) $documento['file'] ] = (string) $documento['impronta'];
+				}
+			}
+		}
+
+		return $file;
+	}
+
+	/**
+	 * Esegue una funzione con la cartella vista dal flusso che non apre i file con `illeggibile` nel percorso.
+	 *
+	 * @param callable $fai Funzione.
+	 */
+	private function con_file_illeggibili( callable $fai ): void {
+		$vera = wp_upload_dir( null, false )['basedir'];
+
+		CartellaConFileIlleggibile::registra( $vera );
+
+		$finta = static function ( array $caricamenti ) use ( $vera ): array {
+			$caricamenti['basedir'] = CartellaConFileIlleggibile::SCHEMA . '://' . $vera;
+
+			return $caricamenti;
+		};
+
+		add_filter( 'upload_dir', $finta );
+
+		try {
+			$this->assertStringStartsWith( CartellaConFileIlleggibile::SCHEMA . '://', SorgenteSito::cartella(), 'Precondizione: la cartella si legge dal flusso.' );
+			$fai();
+		} finally {
+			remove_filter( 'upload_dir', $finta );
+			CartellaConFileIlleggibile::togli();
+		}
+	}
+
+	/**
+	 * A-383. Una barra rovescia nel nome di un file della cartella resta nel nome: il file si legge, si trova e si porta.
+	 */
+	public function test_a383_barra_rovescia_nel_nome(): void {
+		global $wpdb;
+
+		$this->sorgente();
+
+		// Su Linux la barra rovescia e' un carattere come un altro: il nome qui sotto e' una cartella e un file, non tre.
+		$nome      = "2041/09/piano d\\'assetto.pdf";
+		$contenuto = '%PDF-1.4 piano di assetto';
+
+		$this->assertNotFalse( file_put_contents( SorgenteSito::cartella() . '/' . $nome, $contenuto ) );
+		$this->assertFileDoesNotExist( SorgenteSito::cartella() . "/2041/09/piano d/'assetto.pdf", 'Precondizione: il nome con la barra porterebbe a un file che non c\'e\'.' );
+
+		$this->inserisci(
+			$wpdb->prefix . 'albopretorio_atti',
+			$this->atto_vecchio(
+				array(
+					'IdAtto'     => 6,
+					'Numero'     => 16,
+					'Oggetto'    => 'Piano di assetto',
+					'DataInizio' => '2041-09-01',
+					'DataFine'   => '2041-09-16',
+				)
+			)
+		);
+		$this->inserisci(
+			$wpdb->prefix . 'albopretorio_allegati',
+			$this->allegato_vecchio(
+				array(
+					'IdAllegato' => 6,
+					'IdAtto'     => 6,
+					'Allegato'   => '/var/www/vecchio/wp-content/uploads/AllegatiAttiAlboPretorio/' . $nome,
+					'Impronta'   => hash( 'sha256', $contenuto ),
+				)
+			)
+		);
+		update_option( 'opt_AP_NumeroProgressivo', '17' );
+
+		$this->assertArrayHasKey( $nome, (array) SorgenteSito::elenco(), 'Il nome resta quello scritto sul disco.' );
+
+		$rapporto = $this->rapporto();
+
+		$this->assertSame( hash( 'sha256', $contenuto ), $this->file_del_rapporto( $rapporto )[ $nome ] ?? null, 'Il file si legge e l\'allegato lo trova.' );
+		$this->assertSame( array(), $rapporto['orfani'] );
+		$this->assertNotContains( 'file_mancante', array_column( $rapporto['segnalazioni'], 'codice' ) );
+
+		$stato = $this->importa_tutto( $rapporto );
+
+		$this->assertSame( array(), $stato['non_riusciti'] );
+
+		$importati = $this->importati();
+
+		$this->assertArrayHasKey( '6', $importati );
+		$this->assertSame( hash( 'sha256', $contenuto ), hash_file( 'sha256', (string) get_attached_file( (int) \AlboPretorioPa\DocumentiAtto::principale( $importati['6'] ) ) ), 'Il documento arriva byte per byte.' );
+	}
+
+	/**
+	 * A-384. I file della cartella che non si leggono non fermano la lettura: il rapporto li nomina, gli altri si portano, e corretti i permessi si rileggono.
+	 */
+	public function test_a384_file_che_non_si_legge(): void {
+		$this->sorgente();
+
+		// Ventidue file che non si apriranno: il rapporto ne nomina venti e degli altri dice quanti sono.
+		$nomi = array();
+
+		for ( $numero = 1; $numero <= 22; ++$numero ) {
+			$nomi[] = sprintf( '2041/09/illeggibile-%02d.pdf', $numero );
+		}
+
+		foreach ( $nomi as $nome ) {
+			$this->assertNotFalse( file_put_contents( SorgenteSito::cartella() . '/' . $nome, '%PDF-1.4 non si apre' ) );
+		}
+
+		// Controllo a rovescio: letti dal disco come sono, i file si aprono e sono solo file che nessun allegato cita.
+		$aperto = $this->rapporto();
+
+		$this->assertSame( $nomi, $aperto['orfani'] );
+		$this->assertNotContains( 'file_illeggibili', array_column( $aperto['segnalazioni'], 'codice' ) );
+
+		PreparazioneBackup::cancella();
+
+		// La stessa cartella vista da un flusso che quei file non li apre: sono i file con i permessi sbagliati.
+		$this->con_file_illeggibili(
+			function () use ( $nomi ): void {
+				$this->assertArrayHasKey( $nomi[0], (array) SorgenteSito::elenco(), 'Precondizione: i file ci sono.' );
+
+				$legame   = SorgenteSito::legame();
+				$rapporto = $this->rapporto();
+				$codici   = array_column( $rapporto['segnalazioni'], 'testo', 'codice' );
+
+				$this->assertArrayHasKey( 'file_illeggibili', $codici, 'Il rapporto dice che i file non si leggono.' );
+				$this->assertStringContainsString( '22 file della cartella non si leggono', $codici['file_illeggibili'] );
+				$this->assertStringContainsString( $nomi[0], $codici['file_illeggibili'] );
+				$this->assertStringContainsString( $nomi[19], $codici['file_illeggibili'] );
+				$this->assertStringNotContainsString( $nomi[20], $codici['file_illeggibili'], 'Oltre i venti nomi si dice solo quanti sono.' );
+				$this->assertStringEndsWith( ' e altri 2', $codici['file_illeggibili'] );
+				$this->assertSame( array(), $rapporto['orfani'], 'Un file che non si legge non e\' un file che nessuno cita: e\' detto a parte.' );
+				$this->assertArrayNotHasKey( $nomi[0], $this->file_del_rapporto( $rapporto ) );
+				$this->assertSame( hash( 'sha256', self::FILE['2041/09/delibera-10.pdf'] ), $this->file_del_rapporto( $rapporto )['2041/09/delibera-10.pdf'] ?? null, 'Gli altri file si leggono.' );
+				$this->assertSame( 2, count( Importazione::selezione( $rapporto, true )['atti'] ), 'Gli atti con i file buoni si portano.' );
+
+				// Corretti i permessi sul server: nomi, dimensioni e date non cambiano, ma la rilettura i file li vede.
+				CartellaConFileIlleggibile::$rifiuta = false;
+
+				$this->assertSame( $legame, SorgenteSito::legame(), 'Precondizione: il legame della cartella non e\' cambiato.' );
+
+				$riletto = $this->rapporto();
+
+				$this->assertNotContains( 'file_illeggibili', array_column( $riletto['segnalazioni'], 'codice' ) );
+				$this->assertSame( $nomi, $riletto['orfani'], 'I file ora si leggono, e sono quelli che nessun allegato cita.' );
+			}
+		);
+	}
+
+	/**
+	 * A-385. Il file citato che non si legge non si sostituisce con un omonimo in un'altra cartella.
+	 */
+	public function test_a385_nessun_omonimo_al_posto_del_file_illeggibile(): void {
+		global $wpdb;
+
+		$this->sorgente();
+
+		$citato  = '2041/illeggibile/delibera.pdf';
+		$omonimo = '2040/01/delibera.pdf';
+
+		foreach ( array(
+			$citato  => '%PDF-1.4 la delibera citata',
+			$omonimo => '%PDF-1.4 un altro procedimento',
+		) as $nome => $contenuto ) {
+			wp_mkdir_p( dirname( SorgenteSito::cartella() . '/' . $nome ) );
+			$this->assertNotFalse( file_put_contents( SorgenteSito::cartella() . '/' . $nome, $contenuto ) );
+		}
+
+		$this->inserisci(
+			$wpdb->prefix . 'albopretorio_atti',
+			$this->atto_vecchio(
+				array(
+					'IdAtto'     => 6,
+					'Numero'     => 16,
+					'Oggetto'    => 'Delibera con un omonimo',
+					'DataInizio' => '2041-09-01',
+					'DataFine'   => '2041-09-16',
+				)
+			)
+		);
+		// Senza impronta registrata: solo il percorso dice quale file e'.
+		$this->inserisci(
+			$wpdb->prefix . 'albopretorio_allegati',
+			$this->allegato_vecchio(
+				array(
+					'IdAllegato' => 6,
+					'IdAtto'     => 6,
+					'Allegato'   => '/var/www/vecchio/wp-content/uploads/AllegatiAttiAlboPretorio/' . $citato,
+				)
+			)
+		);
+		update_option( 'opt_AP_NumeroProgressivo', '17' );
+
+		$documento = static function ( array $rapporto ): array {
+			foreach ( $rapporto['atti'] as $atto ) {
+				if ( '6' === (string) $atto['id'] ) {
+					return $atto['documenti'][0];
+				}
+			}
+
+			return array();
+		};
+
+		// Controllo a rovescio: letto dal disco, l'allegato trova il suo file e l'omonimo resta orfano.
+		$aperto = $this->rapporto();
+
+		$this->assertSame( $citato, $documento( $aperto )['file'] ?? null );
+		$this->assertSame( array( $omonimo ), $aperto['orfani'] );
+
+		PreparazioneBackup::cancella();
+
+		$this->con_file_illeggibili(
+			function () use ( $documento, $omonimo ): void {
+				$rapporto = $this->rapporto();
+				$voce     = $documento( $rapporto );
+				$codici   = array_column( $rapporto['segnalazioni'], 'codice' );
+
+				$this->assertArrayHasKey( 'file', $voce );
+				$this->assertNull( $voce['file'], 'Il file citato non si legge: nessun file al suo posto.' );
+				$this->assertSame( '', $voce['impronta'] );
+				$this->assertSame( 'file che non si legge', $voce['verifica'] );
+				$this->assertSame( array( $omonimo ), $rapporto['orfani'], 'L\'omonimo non e\' usato.' );
+				$this->assertContains( 'file_illeggibili', $codici );
+
+				$segnalazioni = array();
+
+				foreach ( $rapporto['atti'] as $atto ) {
+					if ( '6' === (string) $atto['id'] ) {
+						$segnalazioni = array_column( $atto['segnalazioni'], 'testo', 'codice' );
+					}
+				}
+
+				$this->assertArrayNotHasKey( 'file_altrove', $segnalazioni );
+				$this->assertArrayHasKey( 'file_mancante', $segnalazioni );
+				$this->assertStringContainsString( 'non si legge', $segnalazioni['file_mancante'] );
+				$this->assertNotContains( '6', Importazione::selezione( $rapporto, true )['atti'], 'L\'atto senza il suo file non si porta.' );
+			}
+		);
 	}
 }

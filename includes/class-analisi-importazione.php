@@ -65,6 +65,13 @@ final class AnalisiImportazione {
 	const IMPORTATO = 'importato';
 
 	/**
+	 * Quanti file illeggibili il rapporto nomina al piu'; degli altri dice quanti sono.
+	 *
+	 * @var int
+	 */
+	const NOMI_ILLEGGIBILI = 20;
+
+	/**
 	 * Byte oltre i quali un nome di categoria, amministrazione, persona o ufficio non e' un nome vero.
 	 *
 	 * @var int
@@ -210,6 +217,10 @@ final class AnalisiImportazione {
 	public static function rapporto( array $letto, array $contesto ): array {
 		$tabelle  = $letto['tabelle'];
 		$generali = array();
+
+		// I file della cartella che non si leggono: solo nella lettura dallo stesso sito.
+		$illeggibili = array_map( 'strval', (array) ( $letto['illeggibili'] ?? array() ) );
+		sort( $illeggibili );
 
 		foreach ( self::TABELLE_NECESSARIE as $tabella ) {
 			if ( ! isset( $tabelle[ $tabella ] ) ) {
@@ -423,7 +434,7 @@ final class AnalisiImportazione {
 
 				// I file di un atto gia' importato sono citati: non sono file che nessuno usa.
 				foreach ( $allegati[ $importato['id'] ] ?? array() as $allegato ) {
-					$file = self::trova_file( (string) ( $allegato['Allegato'] ?? '' ), $letto['file'] );
+					$file = self::trova_file( (string) ( $allegato['Allegato'] ?? '' ), $letto['file'], $illeggibili );
 
 					if ( $letto['zip'] && null !== $file['nome'] ) {
 						$file_usati[ $file['nome'] ] = true;
@@ -436,16 +447,17 @@ final class AnalisiImportazione {
 			$atti[]  = self::atto(
 				$riga,
 				array(
-					'categorie' => $categorie,
-					'enti'      => $enti,
-					'persone'   => $persone,
-					'uffici'    => $uffici,
-					'etichette' => $etichette,
-					'allegati'  => $allegati,
-					'doppioni'  => $doppioni,
-					'id_doppi'  => $id_doppi,
-					'file'      => $letto['file'],
-					'zip'       => $letto['zip'],
+					'categorie'   => $categorie,
+					'enti'        => $enti,
+					'persone'     => $persone,
+					'uffici'      => $uffici,
+					'etichette'   => $etichette,
+					'allegati'    => $allegati,
+					'doppioni'    => $doppioni,
+					'id_doppi'    => $id_doppi,
+					'file'        => $letto['file'],
+					'illeggibili' => $illeggibili,
+					'zip'         => $letto['zip'],
 				),
 				$contesto,
 				$file_usati
@@ -462,7 +474,7 @@ final class AnalisiImportazione {
 			}
 
 			foreach ( $allegati[ $id ] ?? array() as $allegato ) {
-				$file = self::trova_file( (string) ( $allegato['Allegato'] ?? '' ), $letto['file'] );
+				$file = self::trova_file( (string) ( $allegato['Allegato'] ?? '' ), $letto['file'], $illeggibili );
 
 				if ( null !== $file['nome'] ) {
 					$file_usati[ $file['nome'] ] = true;
@@ -517,6 +529,22 @@ final class AnalisiImportazione {
 					/* translators: %d: numero di file. */
 					_n( '%d file dell\'archivio non e\' citato da nessun allegato: non si porterebbe.', '%d file dell\'archivio non sono citati da nessun allegato: non si porterebbero.', count( $orfani ), 'albo-pretorio-pa' ),
 					count( $orfani )
+				)
+			);
+		}
+
+		if ( array() !== $illeggibili ) {
+			$generali[] = self::segnalazione(
+				'nota',
+				'file_illeggibili',
+				sprintf(
+					/* translators: 1: numero di file, 2: nomi dei file. */
+					_n( '%1$d file della cartella non si legge: non si porterebbe, e un allegato che lo cita risulta senza file. Va controllato sul server (permessi o file rovinato), poi si rilegge: %2$s', '%1$d file della cartella non si leggono: non si porterebbero, e un allegato che li cita risulta senza file. Vanno controllati sul server (permessi o file rovinati), poi si rilegge: %2$s', count( $illeggibili ), 'albo-pretorio-pa' ),
+					count( $illeggibili ),
+					implode( ', ', array_slice( $illeggibili, 0, self::NOMI_ILLEGGIBILI ) ) . ( count( $illeggibili ) > self::NOMI_ILLEGGIBILI
+						/* translators: %d: numero di file non nominati. */
+						? sprintf( __( ' e altri %d', 'albo-pretorio-pa' ), count( $illeggibili ) - self::NOMI_ILLEGGIBILI )
+						: '' )
 				)
 			);
 		}
@@ -1300,7 +1328,7 @@ final class AnalisiImportazione {
 		foreach ( $righe as $riga ) {
 			$natura = $unico ? 'D' : strtoupper( trim( (string) ( $riga['Natura'] ?? 'A' ) ) );
 			$titolo = trim( (string) ( $riga['TitoloAllegato'] ?? '' ) );
-			$file   = self::trova_file( (string) ( $riga['Allegato'] ?? '' ), $indici['file'] );
+			$file   = self::trova_file( (string) ( $riga['Allegato'] ?? '' ), $indici['file'], (array) ( $indici['illeggibili'] ?? array() ) );
 
 			if ( 'D' === $natura ) {
 				++$principali;
@@ -1319,13 +1347,16 @@ final class AnalisiImportazione {
 				$documento['verifica'] = __( 'non verificabile senza archivio', 'albo-pretorio-pa' );
 				$senza_archivio        = true;
 			} elseif ( null === $file['nome'] ) {
-				$documento['verifica'] = __( 'file mancante nell\'archivio', 'albo-pretorio-pa' );
+				$documento['verifica'] = $file['illeggibile'] ? __( 'file che non si legge', 'albo-pretorio-pa' ) : __( 'file mancante nell\'archivio', 'albo-pretorio-pa' );
 				$segnala[]             = self::segnalazione(
 					$grave,
 					'file_mancante',
 					sprintf(
-						/* translators: %s: titolo del documento. */
-						__( 'Il file di "%s" non c\'e\' nell\'archivio.', 'albo-pretorio-pa' ),
+						$file['illeggibile']
+							/* translators: %s: titolo del documento. */
+							? __( 'Il file di "%s" c\'e\' nella cartella ma non si legge: va controllato sul server, poi si rilegge.', 'albo-pretorio-pa' )
+							/* translators: %s: titolo del documento. */
+							: __( 'Il file di "%s" non c\'e\' nell\'archivio.', 'albo-pretorio-pa' ),
 						$documento['titolo']
 					)
 				);
@@ -1412,41 +1443,65 @@ final class AnalisiImportazione {
 	 * cui nome coincide con la parte finale piu' lunga del percorso; se nessuno
 	 * coincide, un file con lo stesso nome in un'altra cartella, purche' sia uno solo.
 	 *
-	 * @param string                                            $percorso Percorso registrato.
-	 * @param array<string, array{impronta: string, byte: int}> $file     File dell'archivio.
-	 * @return array{nome: string|null, altrove: bool}
+	 * Il percorso si confronta prima com'e' scritto e poi con le barre rovesce
+	 * portate a barre: la barra rovescia puo' essere un carattere del nome (su
+	 * Linux e' ammessa) oppure il separatore delle cartelle di un server Windows.
+	 *
+	 * I file che non si leggono concorrono alla ricerca come gli altri: se il
+	 * percorso porta a uno di loro, o il nome uguale altrove e' uno di loro, il
+	 * file non c'e' e non si ripiega su un omonimo, che sarebbe il documento di
+	 * un altro atto.
+	 *
+	 * @param string                                            $percorso    Percorso registrato.
+	 * @param array<string, array{impronta: string, byte: int}> $file        File dell'archivio.
+	 * @param array<int, string>                                $illeggibili File della cartella che non si leggono.
+	 * @return array{nome: string|null, altrove: bool, illeggibile: bool}
 	 */
-	private static function trova_file( string $percorso, array $file ): array {
-		$percorso = '/' . ltrim( str_replace( '\\', '/', $percorso ), '/' );
-		$migliore = null;
+	private static function trova_file( string $percorso, array $file, array $illeggibili = array() ): array {
+		$nomi      = array_merge( array_map( 'strval', array_keys( $file ) ), $illeggibili );
+		$non_letti = array_flip( $illeggibili );
+		$migliore  = null;
 
-		foreach ( array_keys( $file ) as $nome ) {
-			$nome = (string) $nome;
+		foreach ( array_unique( array( $percorso, str_replace( '\\', '/', $percorso ) ) ) as $forma ) {
+			$forma = '/' . ltrim( $forma, '/' );
 
-			if ( str_ends_with( $percorso, '/' . ltrim( $nome, '/' ) ) && ( null === $migliore || strlen( $nome ) > strlen( $migliore ) ) ) {
-				$migliore = $nome;
+			foreach ( $nomi as $nome ) {
+				if ( str_ends_with( $forma, '/' . ltrim( $nome, '/' ) ) && ( null === $migliore || strlen( $nome ) > strlen( $migliore ) ) ) {
+					$migliore = $nome;
+				}
+			}
+
+			if ( null !== $migliore ) {
+				break;
 			}
 		}
 
 		if ( null !== $migliore ) {
+			$illeggibile = isset( $non_letti[ $migliore ] );
+
 			return array(
-				'nome'    => $migliore,
-				'altrove' => false,
+				'nome'        => $illeggibile ? null : $migliore,
+				'altrove'     => false,
+				'illeggibile' => $illeggibile,
 			);
 		}
 
-		$base   = basename( $percorso );
+		$base   = basename( '/' . ltrim( str_replace( '\\', '/', $percorso ), '/' ) );
 		$uguali = array();
 
-		foreach ( array_keys( $file ) as $nome ) {
-			if ( basename( (string) $nome ) === $base ) {
-				$uguali[] = (string) $nome;
+		foreach ( $nomi as $nome ) {
+			if ( basename( $nome ) === $base ) {
+				$uguali[] = $nome;
 			}
 		}
 
+		$unico       = 1 === count( $uguali );
+		$illeggibile = $unico && isset( $non_letti[ $uguali[0] ] );
+
 		return array(
-			'nome'    => 1 === count( $uguali ) ? $uguali[0] : null,
-			'altrove' => 1 === count( $uguali ),
+			'nome'        => $unico && ! $illeggibile ? $uguali[0] : null,
+			'altrove'     => $unico && ! $illeggibile,
+			'illeggibile' => $illeggibile,
 		);
 	}
 
